@@ -4,6 +4,8 @@
         @include('partials.head')
     </head>
     <body class="min-h-screen bg-white dark:bg-zinc-800">
+        @php($unreadNotifications = auth()->user()->unreadNotifications()->count())
+
         <flux:sidebar sticky collapsible="mobile" class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
             <flux:sidebar.header>
                 <x-app-logo :sidebar="true" href="{{ route('dashboard') }}" wire:navigate />
@@ -15,20 +17,76 @@
                     <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
+
+                    <flux:sidebar.item
+                        icon="bell"
+                        :href="route('notifications.index')"
+                        :current="request()->routeIs('notifications.*')"
+                        :badge="$unreadNotifications > 0 ? $unreadNotifications : null"
+                        badge-color="blue"
+                        wire:navigate
+                    >
+                        {{ __('Notifications') }}
+                    </flux:sidebar.item>
                 </flux:sidebar.group>
+
+                <flux:sidebar.group :heading="__('Events')" class="grid">
+                    <flux:sidebar.item icon="calendar-days" :href="route('events.browse')" :current="request()->routeIs('events.browse') || request()->routeIs('events.show')" wire:navigate>
+                        {{ __('Browse events') }}
+                    </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="calendar" :href="route('events.calendar')" :current="request()->routeIs('events.calendar')" wire:navigate>
+                        {{ __('Calendar') }}
+                    </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="qr-code" :href="route('registrations.index')" :current="request()->routeIs('registrations.*')" wire:navigate>
+                        {{ __('My registrations') }}
+                    </flux:sidebar.item>
+
+                    @if (auth()->user()->canManageEvents())
+                        <flux:sidebar.item
+                            icon="clipboard-document-list"
+                            :href="route('events.index')"
+                            :current="request()->routeIs('events.index') || request()->routeIs('events.create') || request()->routeIs('events.edit') || request()->routeIs('events.attendees')"
+                            wire:navigate
+                        >
+                            {{ __('My events') }}
+                        </flux:sidebar.item>
+
+                        @if (auth()->user()->isAdmin())
+                            <flux:sidebar.item icon="check-badge" :href="route('admin.events.index')" :current="request()->routeIs('admin.events.*')" wire:navigate>
+                                {{ __('Event approval') }}
+                            </flux:sidebar.item>
+                        @endif
+                    @endif
+                </flux:sidebar.group>
+
+                @if (auth()->user()->isAdmin())
+                    <flux:sidebar.group :heading="__('Administration')" class="grid">
+                        <flux:sidebar.item icon="chart-bar" :href="route('admin.analytics.index')" :current="request()->routeIs('admin.analytics.*')" wire:navigate>
+                            {{ __('Analytics') }}
+                        </flux:sidebar.item>
+
+                        <flux:sidebar.item icon="building-office-2" :href="route('admin.departments.index')" :current="request()->routeIs('admin.departments.*')" wire:navigate>
+                            {{ __('Departments') }}
+                        </flux:sidebar.item>
+
+                        <flux:sidebar.item icon="academic-cap" :href="route('admin.students.index')" :current="request()->routeIs('admin.students.*')" wire:navigate>
+                            {{ __('Students') }}
+                        </flux:sidebar.item>
+
+                        <flux:sidebar.item icon="users" :href="route('admin.users.index')" :current="request()->routeIs('admin.users.*')" wire:navigate>
+                            {{ __('Users') }}
+                        </flux:sidebar.item>
+
+                        <flux:sidebar.item icon="shield-check" :href="route('admin.audit.index')" :current="request()->routeIs('admin.audit.*')" wire:navigate>
+                            {{ __('Audit log') }}
+                        </flux:sidebar.item>
+                    </flux:sidebar.group>
+                @endif
             </flux:sidebar.nav>
 
             <flux:spacer />
-
-            <flux:sidebar.nav>
-                <flux:sidebar.item icon="folder-git-2" href="https://github.com/laravel/livewire-starter-kit" target="_blank">
-                    {{ __('Repository') }}
-                </flux:sidebar.item>
-
-                <flux:sidebar.item icon="book-open-text" href="https://laravel.com/docs/starter-kits#livewire" target="_blank">
-                    {{ __('Documentation') }}
-                </flux:sidebar.item>
-            </flux:sidebar.nav>
 
             <x-desktop-user-menu class="hidden lg:block" :name="auth()->user()->name" />
         </flux:sidebar>
