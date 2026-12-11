@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Support\AnalyticsReport;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class AdminAnalyticsExportController extends Controller
+{
+    /**
+     * Download the cross-event analytics table as CSV.
+     */
+    public function __invoke(Request $request): StreamedResponse
+    {
+        abort_unless(Auth::user()->isAdmin(), 403);
+
+        $period = $request->query('period');
+        $report = AnalyticsReport::forPeriod(is_string($period) ? $period : AnalyticsReport::DEFAULT_PERIOD);
+
+        $rows = $report->events();
+
+        $filename = 'analytics-'.$report->periodKey().'-'.now()->format('Y-m-d').'.csv';
+
+        return response()->streamDownload(function () use ($rows): void {
+            $handle = fopen('php://output', 'w');
+
+            if ($handle === false) {
+                return;
+            }
+
+            fputcsv($handle, [
+                'Event',
+                'Slug',
+                'Organizer',
+                'Starts at',
+                'Status',
+                'Registered',
+                'Checked in',
+                'Waitlisted',
+                'Cancelled',
+                'Attendance %',
+                'Capacity',
+                'Capacity filled %',
+                'Feedback responses',
+                'Average rating',
+            ]);
+
+            foreach ($rows as $row) {
+                fputcsv($handle, [
+                    $row['title'],
+                    $row['slug'],
+                    $row['organizer'],
+                    $row['starts_at']->toDateTimeString(),
+                    $row['status']->label(),
+                    $row['registered'],
+                    $row['checked_in'],
+                    $row['waitlisted'],
+                    $row['cancelled'],
+                    $row['attendance_rate'],
+                    $row['capacity'],
+                    $row['fill_rate'],
+                    $row['feedback_count'],
+                    $row['feedback_average'],
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv',
+        ]);
+    }
+}
