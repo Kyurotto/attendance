@@ -143,11 +143,13 @@ new #[Title('Events')] class extends Component {
                             </flux:button>
                         @endif
 
-                        @if ($event->isEditable())
+                        @if ($event->isEditable(auth()->user()))
                             <flux:button size="sm" variant="ghost" icon="pencil-square" :href="route('events.edit', $event)" wire:navigate>
                                 {{ __('Edit') }}
                             </flux:button>
+                        @endif
 
+                        @if ($event->status->isEditable())
                             <flux:button size="sm" variant="primary" wire:click="submitForApproval({{ $event->id }})">
                                 {{ __('Submit') }}
                             </flux:button>
@@ -159,7 +161,7 @@ new #[Title('Events')] class extends Component {
                             </flux:button>
                         @endif
 
-                        @if (! $event->isEditable() && $event->status !== EventStatus::Draft)
+                        @if (! $event->isEditable(auth()->user()) && $event->status !== EventStatus::Draft)
                             <flux:text size="sm">{{ __('Locked while under review or published.') }}</flux:text>
                         @endif
                     </flux:table.cell>

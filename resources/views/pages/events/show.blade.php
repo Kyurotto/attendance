@@ -441,9 +441,11 @@ new #[Title('Event details')] class extends Component {
                         </flux:button>
                     @endif
 
-                    <flux:button variant="ghost" icon="pencil-square" :href="route('events.edit', $event)" wire:navigate>
-                        {{ __('Edit event') }}
-                    </flux:button>
+                    @if ($event->isEditable(auth()->user()))
+                        <flux:button variant="ghost" icon="pencil-square" :href="route('events.edit', $event)" wire:navigate>
+                            {{ __('Edit event') }}
+                        </flux:button>
+                    @endif
                 </div>
             @endif
         </div>

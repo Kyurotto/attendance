@@ -192,9 +192,18 @@ class Event extends Model
         });
     }
 
-    public function isEditable(): bool
+    public function isEditable(?User $user = null): bool
     {
-        return $this->status->isEditable();
+        if ($this->status->isEditable()) {
+            return true;
+        }
+
+        // Allow admins, organizers, and officers to edit Published events
+        if ($this->status === EventStatus::Published && $user !== null) {
+            return $this->canManageAttendance($user);
+        }
+
+        return false;
     }
 
     /**

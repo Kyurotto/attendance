@@ -15,6 +15,7 @@ use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -94,6 +95,27 @@ new #[Title('Attendees')] class extends Component {
         }
 
         return $this->sessions->firstWhere('id', $this->sessionId);
+    }
+
+    /**
+     * The signed link encoded in the QR code students scan to check themselves in.
+     */
+    #[Computed]
+    public function checkInQrUrl(): string
+    {
+        $session = $this->selectedSession;
+
+        $closesAt = $session?->checkInClosesAt() ?? $this->event->checkInClosesAt();
+
+        $expires = ($closesAt->isFuture() ? $closesAt : now()->addHours(2))->copy()->addHour();
+
+        $parameters = ['event' => $this->event->id];
+
+        if ($session !== null) {
+            $parameters['session'] = $session->id;
+        }
+
+        return URL::temporarySignedRoute('checkin.event', $expires, $parameters);
     }
 
     private function defaultSessionId(): ?int
@@ -1072,38 +1094,63 @@ new #[Title('Attendees')] class extends Component {
         </aside>
     </div>
 
-    @assets
-        @vite('resources/js/scanner.js')
-    @endassets
-
     <flux:modal name="scan-attendee" class="md:w-[30rem]">
         <div class="space-y-4">
             <div>
-                <flux:heading size="lg">{{ __('Scan attendee QR') }}</flux:heading>
+                <flux:heading size="lg">{{ __('Event attendance') }}</flux:heading>
                 <flux:subheading>
                     @if ($this->selectedSession !== null)
-                        {{ __('Point the camera at the attendee ticket. Checks in to :session.', ['session' => $this->selectedSession->title]) }}
+                        {{ __('Students scan the QR code below to check in to :session. You can also scan attendee tickets.', ['session' => $this->selectedSession->title]) }}
                     @else
-                        {{ __('Point the camera at the attendee ticket.') }}
+                        {{ __('Students scan the QR code below to check in. You can also scan attendee tickets.') }}
                     @endif
                 </flux:subheading>
             </div>
 
+            <div class="space-y-2 rounded-lg border border-zinc-200 p-4 text-center dark:border-zinc-700">
+                <div class="mx-auto w-fit rounded-md bg-white p-2">
+                    {!! \App\Support\QrCode::svg($this->checkInQrUrl, 240, 1) !!}
+                </div>
+
+                <flux:text size="sm">{{ __('Scan this code with a student account to record attendance automatically.') }}</flux:text>
+
+                <flux:text size="sm" class="break-all text-zinc-500">{{ $this->checkInQrUrl }}</flux:text>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <div class="h-px flex-1 bg-zinc-200 dark:bg-zinc-700"></div>
+                <flux:text size="sm" class="text-zinc-500">{{ __('or scan the attendee ticket') }}</flux:text>
+                <div class="h-px flex-1 bg-zinc-200 dark:bg-zinc-700"></div>
+            </div>
+
             <div
                 x-data="eventScanner({ onScan: (text) => $wire.checkInByToken(text) })"
-                x-on:modal-close.document="stop()"
+                x-on:modal-show.document="if ($event.detail?.name === 'scan-attendee') preload()"
+                x-on:modal-close.document="if (! $event.detail?.name || $event.detail.name === 'scan-attendee') stop()"
                 class="space-y-3"
             >
-                <div id="qr-reader" wire:ignore class="overflow-hidden rounded-lg [&_video]:w-full"></div>
+                <div class="relative overflow-hidden rounded-lg" x-bind:class="starting && 'min-h-48'">
+                    <div id="qr-reader" wire:ignore class="[&_video]:w-full"></div>
+
+                    <div
+                        x-cloak
+                        x-show="starting"
+                        class="absolute inset-0 z-10 flex items-center justify-center gap-2 border border-zinc-200 bg-zinc-50/95 text-sm text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-300"
+                    >
+                        <flux:icon.loading variant="mini" />
+                        <span>{{ __('Starting camera...') }}</span>
+                    </div>
+                </div>
 
                 <flux:text x-cloak x-show="error" x-text="error" class="text-red-600 dark:text-red-400"></flux:text>
 
                 <div class="flex justify-end gap-2">
-                    <flux:button type="button" x-on:click="start()" x-bind:disabled="running" variant="primary" icon="camera">
-                        {{ __('Start camera') }}
+                    <flux:button type="button" x-on:click="start()" x-bind:disabled="running || starting" variant="primary" icon="camera">
+                        <span x-show="! starting">{{ __('Start camera') }}</span>
+                        <span x-cloak x-show="starting">{{ __('Starting camera...') }}</span>
                     </flux:button>
 
-                    <flux:button type="button" x-on:click="stop()" x-bind:disabled="! running">
+                    <flux:button type="button" x-on:click="stop()" x-bind:disabled="! running && ! starting">
                         {{ __('Stop') }}
                     </flux:button>
                 </div>
