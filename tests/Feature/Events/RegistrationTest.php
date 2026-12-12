@@ -194,6 +194,38 @@ class RegistrationTest extends TestCase
         $this->assertSame(1, Registration::query()->where('event_id', $event->id)->count());
     }
 
+    public function test_my_registrations_are_paginated_ten_per_page(): void
+    {
+        $student = User::factory()->student()->create();
+
+        foreach (range(1, 11) as $number) {
+            [$label, $title] = match ($number) {
+                1 => ['Alpha', 'First Registration Event'],
+                11 => ['Omega', 'Last Registration Event'],
+                default => ["Filler {$number}", "Filler Registration Event {$number}"],
+            };
+
+            $event = Event::factory()->published()->create([
+                'title' => $title,
+            ]);
+
+            Registration::factory()->create([
+                'event_id' => $event->id,
+                'user_id' => $student->id,
+                'registered_at' => now()->subHours(12 - $number),
+            ]);
+        }
+
+        $this->actingAs($student);
+
+        Livewire::test('pages::registrations.index')
+            ->assertSee('Last Registration Event')
+            ->assertDontSee('First Registration Event')
+            ->call('gotoPage', 2)
+            ->assertSee('First Registration Event')
+            ->assertDontSee('Last Registration Event');
+    }
+
     private function openEvent(int $maxParticipants = 100): Event
     {
         return Event::factory()->published()->create([

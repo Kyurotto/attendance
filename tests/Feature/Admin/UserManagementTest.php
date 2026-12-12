@@ -21,6 +21,28 @@ class UserManagementTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_users_are_paginated_ten_per_page(): void
+    {
+        $admin = User::factory()->admin()->create(['name' => 'ZAdmin Tester']);
+
+        foreach (range(1, 10) as $number) {
+            User::factory()->student()->create([
+                'name' => 'Filler User '.$number,
+            ]);
+        }
+
+        User::factory()->student()->create(['name' => 'AExcluded User']);
+
+        $this->actingAs($admin);
+
+        Livewire::test('pages::admin.users')
+            ->assertSee('AExcluded User')
+            ->assertDontSee('ZAdmin Tester')
+            ->call('gotoPage', 2)
+            ->assertSee('ZAdmin Tester')
+            ->assertDontSee('AExcluded User');
+    }
+
     public function test_admins_can_change_another_users_role(): void
     {
         $admin = User::factory()->admin()->create();

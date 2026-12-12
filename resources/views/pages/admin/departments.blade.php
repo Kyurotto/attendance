@@ -4,28 +4,28 @@ use App\Models\AuditLog;
 use App\Models\Department;
 use Flux\Flux;
 use Illuminate\Support\Collection;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Title('Departments')] class extends Component {
+    use WithPagination;
     public ?int $editingId = null;
 
     public string $code = '';
 
     public string $name = '';
 
-    /**
-     * @return Collection<int, Department>
-     */
     #[Computed]
-    public function departments(): Collection
+    public function departments(): LengthAwarePaginator
     {
         return Department::query()
             ->withCount('students')
             ->orderBy('name')
-            ->get();
+            ->paginate(10);
     }
 
     public function create(): void
@@ -111,7 +111,7 @@ new #[Title('Departments')] class extends Component {
         </flux:button>
     </div>
 
-    <flux:table>
+    <flux:table :paginate="$this->departments">
         <flux:table.columns>
             <flux:table.column>{{ __('Code') }}</flux:table.column>
             <flux:table.column>{{ __('Name') }}</flux:table.column>

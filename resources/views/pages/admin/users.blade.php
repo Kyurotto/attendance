@@ -4,22 +4,21 @@ use App\Enums\UserRole;
 use App\Models\AuditLog;
 use App\Models\User;
 use Flux\Flux;
-use Illuminate\Support\Collection;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Title('Users')] class extends Component {
+    use WithPagination;
     public string $search = '';
 
     public string $roleFilter = '';
 
-    /**
-     * @return Collection<int, User>
-     */
     #[Computed]
-    public function users(): Collection
+    public function users(): LengthAwarePaginator
     {
         return User::query()
             ->when($this->search !== '', function ($query): void {
@@ -29,7 +28,17 @@ new #[Title('Users')] class extends Component {
             })
             ->when($this->roleFilter !== '', fn ($query) => $query->where('role', $this->roleFilter))
             ->orderBy('name')
-            ->get();
+            ->paginate(10);
+    }
+
+    public function updatedSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedRoleFilter(): void
+    {
+        $this->resetPage();
     }
 
     public function updateRole(int $userId, string $role): void
@@ -112,7 +121,7 @@ new #[Title('Users')] class extends Component {
         </div>
     </div>
 
-    <flux:table>
+    <flux:table :paginate="$this->users">
         <flux:table.columns>
             <flux:table.column>{{ __('Name') }}</flux:table.column>
             <flux:table.column>{{ __('Role') }}</flux:table.column>

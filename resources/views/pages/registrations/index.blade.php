@@ -1,27 +1,28 @@
 <?php
 
 use App\Models\Registration;
-use Illuminate\Support\Collection;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Title('My registrations')] class extends Component {
+    use WithPagination;
+
     /**
-     * The registrations belonging to the current user.
-     *
-     * @return Collection<int, Registration>
+     * The registrations belonging to the current user, newest first.
      */
     #[Computed]
-    public function registrations(): Collection
+    public function registrations(): LengthAwarePaginator
     {
         return Registration::query()
             ->where('user_id', Auth::id())
             ->with(['event.organizer', 'feedback'])
             ->whereHas('event')
             ->orderByDesc('registered_at')
-            ->get();
+            ->paginate(10);
     }
 }; ?>
 
@@ -116,4 +117,28 @@ new #[Title('My registrations')] class extends Component {
             </div>
         @endforelse
     </div>
+
+    @if ($this->registrations->lastPage() > 1)
+        <nav aria-label="Pagination Navigation" class="flex flex-wrap items-center justify-center gap-1.5 print:hidden sm:justify-between">
+            <p class="order-3 w-full text-center text-base text-zinc-500 sm:order-none sm:w-auto sm:text-start dark:text-zinc-400">
+                {{ __('Showing :from–:to of :total', ['from' => $this->registrations->firstItem(), 'to' => $this->registrations->lastItem(), 'total' => $this->registrations->total()]) }}
+            </p>
+
+            <div class="flex flex-wrap items-center justify-center gap-1.5">
+                <button type="button" aria-label="{{ __('Previous page') }}" class="inline-flex min-h-12 items-center gap-2 rounded-lg px-4 text-base font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:pointer-events-none disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800" wire:click="previousPage" @disabled($this->registrations->onFirstPage())>
+                    <svg class="size-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m14.25 6-6 6 6 6" /></svg>
+                    <span class="hidden sm:inline">{{ __('Previous') }}</span>
+                </button>
+
+                @foreach (range(1, $this->registrations->lastPage()) as $page)
+                    <button type="button" aria-label="{{ __('Go to page :page', ['page' => $page]) }}" class="inline-flex min-h-12 min-w-12 items-center justify-center rounded-lg px-3 text-base font-medium transition {{ $page === $this->registrations->currentPage() ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800' }}" wire:click="gotoPage({{ $page }})" @if ($page === $this->registrations->currentPage()) aria-current="page" @endif>{{ $page }}</button>
+                @endforeach
+
+                <button type="button" aria-label="{{ __('Next page') }}" class="inline-flex min-h-12 items-center gap-2 rounded-lg px-4 text-base font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:pointer-events-none disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800" wire:click="nextPage" @disabled($this->registrations->hasMorePages() === false)>
+                    <span class="hidden sm:inline">{{ __('Next') }}</span>
+                    <svg class="size-5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m9.75 6 6 6-6 6" /></svg>
+                </button>
+            </div>
+        </nav>
+    @endif
 </div>

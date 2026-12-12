@@ -37,7 +37,7 @@ new #[Title('Audit log')] class extends Component {
             })
             ->when($this->actionFilter !== '', fn ($query) => $query->where('action', $this->actionFilter))
             ->latest('id')
-            ->paginate(25);
+            ->paginate(10);
     }
 
     /**
