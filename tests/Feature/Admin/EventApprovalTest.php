@@ -81,6 +81,34 @@ class EventApprovalTest extends TestCase
         $this->assertSame(EventStatus::Pending, $event->fresh()->status);
     }
 
+    public function test_all_events_are_paginated_ten_per_page(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        foreach (range(1, 11) as $number) {
+            $title = match ($number) {
+                1 => 'First Approval Event',
+                11 => 'Last Approval Event',
+                default => "Filler Approval Event {$number}",
+            };
+
+            Event::factory()->published()->create([
+                'title' => $title,
+                'starts_at' => now()->addDays($number),
+                'ends_at' => now()->addDays($number)->addHours(2),
+            ]);
+        }
+
+        $this->actingAs($admin);
+
+        Livewire::test('pages::admin.events')
+            ->assertSee('Last Approval Event')
+            ->assertDontSee('First Approval Event')
+            ->call('gotoPage', 2)
+            ->assertSee('First Approval Event')
+            ->assertDontSee('Last Approval Event');
+    }
+
     public function test_published_events_cannot_be_approved_again(): void
     {
         $admin = User::factory()->admin()->create();

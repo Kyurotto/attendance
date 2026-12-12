@@ -36,6 +36,32 @@ class DepartmentManagementTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_departments_are_paginated_ten_per_page(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        foreach (range(1, 10) as $number) {
+            Department::factory()->create([
+                'code' => 'FILLER'.$number,
+                'name' => 'Filler Department '.$number,
+            ]);
+        }
+
+        Department::factory()->create([
+            'code' => 'ZZLAST',
+            'name' => 'ZLast Department',
+        ]);
+
+        $this->actingAs($admin);
+
+        Livewire::test('pages::admin.departments')
+            ->assertSee('Filler Department 1')
+            ->assertDontSee('ZLast Department')
+            ->call('gotoPage', 2)
+            ->assertSee('ZLast Department')
+            ->assertDontSee('Filler Department 1');
+    }
+
     public function test_admins_can_create_a_department(): void
     {
         $admin = User::factory()->admin()->create();

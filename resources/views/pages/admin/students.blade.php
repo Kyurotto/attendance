@@ -249,7 +249,7 @@ new #[Title('Students')] class extends Component {
         $this->resetValidation();
         $this->editingId = $student->id;
         $this->name = $student->user->name;
-        $this->email = $student->user->email;
+        $this->email = $student->email ?? $student->user->email;
         $this->password = '';
         $this->student_no = $student->student_no;
         $this->department_id = $student->department_id;
@@ -467,7 +467,7 @@ new #[Title('Students')] class extends Component {
                     <flux:table.cell>
                         <div class="grid">
                             <span>{{ $student->user->name }}</span>
-                            <flux:text size="sm">{{ $student->user->email }}</flux:text>
+                            <flux:text size="sm">{{ $student->email ?? $student->user->email }}</flux:text>
                         </div>
                     </flux:table.cell>
                     <flux:table.cell>{{ $student->department?->code ?? '—' }}</flux:table.cell>

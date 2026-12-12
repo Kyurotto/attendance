@@ -4,14 +4,18 @@ use App\Enums\EventStatus;
 use App\Models\AuditLog;
 use App\Models\Event;
 use Flux\Flux;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Title('Event approval')] class extends Component {
+    use WithPagination;
+
     public ?int $rejectingId = null;
 
     public string $rejectionReason = '';
@@ -30,15 +34,15 @@ new #[Title('Event approval')] class extends Component {
     }
 
     /**
-     * @return Collection<int, Event>
+     * Every event, newest schedule first.
      */
     #[Computed]
-    public function events(): Collection
+    public function events(): LengthAwarePaginator
     {
         return Event::query()
             ->with(['organizer', 'approver'])
             ->latest('starts_at')
-            ->get();
+            ->paginate(10);
     }
 
     public function approve(int $eventId): void
@@ -165,7 +169,7 @@ new #[Title('Event approval')] class extends Component {
     <section class="space-y-4">
         <flux:heading level="2">{{ __('All events') }}</flux:heading>
 
-        <flux:table>
+        <flux:table :paginate="$this->events">
             <flux:table.columns>
                 <flux:table.column>{{ __('Event') }}</flux:table.column>
                 <flux:table.column>{{ __('Organizer') }}</flux:table.column>

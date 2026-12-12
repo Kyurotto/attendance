@@ -13,7 +13,9 @@ use Livewire\Component;
 class NotificationsDropdown extends Component
 {
     public bool $showPanel = false;
+
     public bool $unreadOnly = false;
+
     public bool $showAll = false;
 
     #[Computed]
@@ -39,9 +41,7 @@ class NotificationsDropdown extends Component
     }
 
     #[On('notify:refresh')]
-    public function refreshNotifications(): void
-    {
-    }
+    public function refreshNotifications(): void {}
 
     public function togglePanel(): void
     {
@@ -91,6 +91,7 @@ class NotificationsDropdown extends Component
 
         if (is_string($url) && $url !== '') {
             $this->redirect($url, navigate: true);
+
             return;
         }
 
