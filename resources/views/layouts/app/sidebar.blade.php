@@ -10,21 +10,30 @@
             <livewire:notifications-dropdown />
         </flux:header>
 
-        <flux:sidebar sticky collapsible="mobile" class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
+        {{-- collapsible=true: mobile drawer + desktop icon-collapse (collapsible="mobile" hid the desktop collapse button) --}}
+        <flux:sidebar sticky :collapsible="true" class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
             <flux:sidebar.header>
                 <x-app-logo :sidebar="true" href="{{ route('dashboard') }}" wire:navigate />
-                <flux:sidebar.collapse class="lg:hidden" />
+                <flux:sidebar.collapse />
             </flux:sidebar.header>
 
-            <flux:sidebar.nav>
-                <flux:sidebar.group :heading="__('Platform')" class="grid">
-                    <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
-                        {{ __('Dashboard') }}
-                    </flux:sidebar.item>
+            <flux:sidebar.nav class="gap-1">
+                {{-- Section pill (Image 1 pattern, current zinc theme) - hidden in the desktop icon rail --}}
+                <div class="mb-1 rounded-lg bg-zinc-200/60 px-2.5 py-1.5 text-[11px] font-bold tracking-wider text-zinc-500 uppercase in-data-flux-sidebar-collapsed-desktop:hidden dark:bg-white/10 dark:text-zinc-300">
+                    {{ __('Platform') }}
+                </div>
 
-                    </flux:sidebar.group>
+                <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
+                    {{ __('Dashboard') }}
+                </flux:sidebar.item>
 
-                    <flux:sidebar.group :heading="__('Events')" class="grid">
+                {{-- Collapsible group with chevron (Image 1 pattern) - becomes a hover dropdown in the desktop icon rail --}}
+                <flux:sidebar.group
+                    :heading="__('Events')"
+                    expandable
+                    icon="calendar-days"
+                    :expanded="request()->routeIs(['events.browse', 'events.show', 'events.calendar', 'registrations.*', 'events.index', 'events.create', 'events.edit', 'events.attendees', 'admin.events.*'])"
+                >
                     <flux:sidebar.item icon="calendar-days" :href="route('events.browse')" :current="request()->routeIs('events.browse') || request()->routeIs('events.show')" wire:navigate>
                         {{ __('Browse events') }}
                     </flux:sidebar.item>
@@ -56,29 +65,45 @@
                 </flux:sidebar.group>
 
                 @if (auth()->user()->isAdmin())
-                    <flux:sidebar.group :heading="__('Administration')" expandable icon="shield-check" :expanded="$administrationGroupActive && ! $eventsGroupActive">
-                        <flux:sidebar.item icon="chart-bar" :href="route('admin.analytics.index')" :current="request()->routeIs('admin.analytics.*')" wire:navigate>
-                            {{ __('Analytics') }}
+                    <div class="mt-4 mb-1 rounded-lg bg-zinc-200/60 px-2.5 py-1.5 text-[11px] font-bold tracking-wider text-zinc-500 uppercase in-data-flux-sidebar-collapsed-desktop:hidden dark:bg-white/10 dark:text-zinc-300">
+                        {{ __('Administration') }}
+                    </div>
+
+                    <flux:sidebar.item icon="chart-bar" :href="route('admin.analytics.index')" :current="request()->routeIs('admin.analytics.*')" wire:navigate>
+                        {{ __('Analytics') }}
+                    </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="building-office-2" :href="route('admin.departments.index')" :current="request()->routeIs('admin.departments.*')" wire:navigate>
+                        {{ __('Departments') }}
+                    </flux:sidebar.item>
+
+                    {{-- Was a plain group nested inside the Administration disclosure: invisible/broken in the icon rail. Expandable now. --}}
+                    <flux:sidebar.group :heading="__('Users')" expandable icon="users" :expanded="request()->routeIs('admin.users.*')">
+                        <flux:sidebar.item icon="shield-check" :href="route('admin.users.admin')" :current="request()->routeIs('admin.users.admin')" wire:navigate>
+                            {{ __('Admin users') }}
                         </flux:sidebar.item>
 
-                        <flux:sidebar.item icon="building-office-2" :href="route('admin.departments.index')" :current="request()->routeIs('admin.departments.*')" wire:navigate>
-                            {{ __('Departments') }}
+                        <flux:sidebar.item icon="academic-cap" :href="route('admin.users.students')" :current="request()->routeIs('admin.users.students')" wire:navigate>
+                            {{ __('Student users') }}
                         </flux:sidebar.item>
 
-                        <flux:sidebar.item icon="academic-cap" :href="route('admin.students.index')" :current="request()->routeIs('admin.students.*')" wire:navigate>
-                            {{ __('Students') }}
+                        <flux:sidebar.item icon="users" :href="route('admin.users.organizers')" :current="request()->routeIs('admin.users.organizers')" wire:navigate>
+                            {{ __('Organizer users') }}
                         </flux:sidebar.item>
 
-                        <flux:sidebar.item icon="users" :href="route('admin.users.index')" :current="request()->routeIs('admin.users.*')" wire:navigate>
-                            {{ __('Users') }}
-                        </flux:sidebar.item>
-
-                        <flux:sidebar.item icon="shield-check" :href="route('admin.audit.index')" :current="request()->routeIs('admin.audit.*')" wire:navigate>
-                            {{ __('Audit log') }}
+                        <flux:sidebar.item icon="identification" :href="route('admin.users.officers')" :current="request()->routeIs('admin.users.officers')" wire:navigate>
+                            {{ __('Officer users') }}
                         </flux:sidebar.item>
                     </flux:sidebar.group>
+
+                    <flux:sidebar.item icon="academic-cap" :href="route('admin.students.index')" :current="request()->routeIs('admin.students.*')" wire:navigate>
+                        {{ __('Students') }}
+                    </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="shield-check" :href="route('admin.audit.index')" :current="request()->routeIs('admin.audit.*')" wire:navigate>
+                        {{ __('Audit log') }}
+                    </flux:sidebar.item>
                 @endif
-                    </ui-disclosure-group>
             </flux:sidebar.nav>
 
             <flux:spacer />

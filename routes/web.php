@@ -57,6 +57,10 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
         Route::livewire('departments', 'pages::admin.departments')->name('departments.index');
         Route::livewire('students', 'pages::admin.students')->name('students.index');
         Route::livewire('users', 'pages::admin.users')->name('users.index');
+        Route::livewire('users/admin', 'pages::admin.users')->name('users.admin');
+        Route::livewire('users/students', 'pages::admin.users')->name('users.students');
+        Route::livewire('users/organizers', 'pages::admin.users')->name('users.organizers');
+        Route::livewire('users/officers', 'pages::admin.users')->name('users.officers');
         Route::livewire('audit-log', 'pages::admin.audit-log')->name('audit.index');
         Route::livewire('events', 'pages::admin.events')->name('events.index');
     });

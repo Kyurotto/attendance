@@ -17,6 +17,20 @@ new #[Title('Users')] class extends Component {
 
     public string $roleFilter = '';
 
+    public function mount(): void
+    {
+        $routeName = request()->route()->getName();
+        if (str_ends_with($routeName, '.admin')) {
+            $this->roleFilter = UserRole::Admin->value;
+        } elseif (str_ends_with($routeName, '.students')) {
+            $this->roleFilter = UserRole::Student->value;
+        } elseif (str_ends_with($routeName, '.organizers')) {
+            $this->roleFilter = UserRole::Organizer->value;
+        } elseif (str_ends_with($routeName, '.officers')) {
+            $this->roleFilter = UserRole::Officer->value;
+        }
+    }
+
     #[Computed]
     public function users(): LengthAwarePaginator
     {
