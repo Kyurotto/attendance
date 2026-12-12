@@ -4,7 +4,11 @@
         @include('partials.head')
     </head>
     <body class="min-h-screen bg-white dark:bg-zinc-800">
-        @php($unreadNotifications = auth()->user()->unreadNotifications()->count())
+        <flux:header container class="hidden border-b border-zinc-200 bg-zinc-50 lg:flex dark:border-zinc-700 dark:bg-zinc-900">
+            <flux:spacer />
+
+            <livewire:notifications-dropdown />
+        </flux:header>
 
         <flux:sidebar sticky collapsible="mobile" class="border-e border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
             <flux:sidebar.header>
@@ -18,19 +22,9 @@
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
 
-                    <flux:sidebar.item
-                        icon="bell"
-                        :href="route('notifications.index')"
-                        :current="request()->routeIs('notifications.*')"
-                        :badge="$unreadNotifications > 0 ? $unreadNotifications : null"
-                        badge-color="blue"
-                        wire:navigate
-                    >
-                        {{ __('Notifications') }}
-                    </flux:sidebar.item>
-                </flux:sidebar.group>
+                    </flux:sidebar.group>
 
-                <flux:sidebar.group :heading="__('Events')" class="grid">
+                    <flux:sidebar.group :heading="__('Events')" class="grid">
                     <flux:sidebar.item icon="calendar-days" :href="route('events.browse')" :current="request()->routeIs('events.browse') || request()->routeIs('events.show')" wire:navigate>
                         {{ __('Browse events') }}
                     </flux:sidebar.item>
@@ -92,12 +86,15 @@
         </flux:sidebar>
 
         <!-- Mobile User Menu -->
-        <flux:header class="lg:hidden">
+        <flux:header class="border-b border-zinc-200 bg-zinc-50 lg:hidden dark:border-zinc-700 dark:bg-zinc-900">
             <flux:sidebar.toggle class="lg:hidden" icon="bars-2" inset="left" />
 
             <flux:spacer />
 
-            <flux:dropdown position="top" align="end">
+            <div class="flex items-center gap-2">
+                <livewire:notifications-dropdown />
+
+                <flux:dropdown position="top" align="end">
                 <flux:profile
                     :initials="auth()->user()->initials()"
                     icon-trailing="chevron-down"
@@ -144,6 +141,7 @@
                     </form>
                 </flux:menu>
             </flux:dropdown>
+            </div>
         </flux:header>
 
         {{ $slot }}

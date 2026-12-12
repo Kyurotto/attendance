@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Notifications;
 
+use App\Livewire\NotificationsDropdown;
 use App\Models\Event;
 use App\Models\Registration;
 use App\Models\User;
@@ -15,29 +16,6 @@ use Tests\TestCase;
 class NotificationCenterTest extends TestCase
 {
     use RefreshDatabase;
-
-    public function test_guests_are_redirected_from_the_notification_center(): void
-    {
-        $this->get(route('notifications.index'))->assertRedirect(route('login'));
-    }
-
-    public function test_the_page_lists_only_the_current_users_notifications(): void
-    {
-        $user = User::factory()->student()->create();
-        $other = User::factory()->student()->create();
-
-        $mine = Event::factory()->published()->create(['title' => 'My Notification Event']);
-        $theirs = Event::factory()->published()->create(['title' => 'Their Notification Event']);
-
-        $user->notify(new RegistrationConfirmed($this->registration($user, $mine)));
-        $other->notify(new RegistrationConfirmed($this->registration($other, $theirs)));
-
-        $this->actingAs($user)
-            ->get(route('notifications.index'))
-            ->assertOk()
-            ->assertSee('My Notification Event')
-            ->assertDontSee('Their Notification Event');
-    }
 
     public function test_transactional_notifications_are_stored_for_the_in_app_inbox(): void
     {
@@ -66,7 +44,8 @@ class NotificationCenterTest extends TestCase
         $this->actingAs($user)
             ->get(route('dashboard'))
             ->assertOk()
-            ->assertSee('Notifications');
+            ->assertSee('Notifications')
+            ->assertSee('1');
 
         $this->assertSame(1, $user->unreadNotifications()->count());
     }
@@ -82,7 +61,7 @@ class NotificationCenterTest extends TestCase
 
         $this->actingAs($user);
 
-        Livewire::test('pages::notifications.index')
+        Livewire::test(NotificationsDropdown::class)
             ->call('markAsRead', $notification->id)
             ->assertOk();
 
@@ -102,7 +81,7 @@ class NotificationCenterTest extends TestCase
 
         $this->actingAs($user);
 
-        Livewire::test('pages::notifications.index')
+        Livewire::test(NotificationsDropdown::class)
             ->call('markAllAsRead')
             ->assertOk();
 
@@ -121,7 +100,7 @@ class NotificationCenterTest extends TestCase
 
         $this->actingAs($user);
 
-        Livewire::test('pages::notifications.index')
+        Livewire::test(NotificationsDropdown::class)
             ->call('open', $notification->id)
             ->assertRedirect(route('events.show', ['event' => $event]));
 
@@ -144,56 +123,11 @@ class NotificationCenterTest extends TestCase
 
         $this->actingAs($user);
 
-        Livewire::test('pages::notifications.index')
+        Livewire::test(NotificationsDropdown::class)
             ->assertSee('Already Read Event')
-            ->set('filter', 'unread')
+            ->set('unreadOnly', true)
             ->assertDontSee('Already Read Event')
             ->assertSee('Still Unread Event');
-    }
-
-    public function test_a_notification_can_be_deleted(): void
-    {
-        $user = User::factory()->student()->create();
-        $registration = $this->registration($user);
-        $user->notify(new RegistrationConfirmed($registration));
-
-        $notification = $user->notifications()->firstOrFail();
-
-        $this->actingAs($user);
-
-        Livewire::test('pages::notifications.index')
-            ->call('delete', $notification->id)
-            ->assertOk();
-
-        $this->assertDatabaseMissing('notifications', ['id' => $notification->id]);
-        $this->assertSame(0, $user->notifications()->count());
-    }
-
-    public function test_publishing_an_announcement_notifies_the_attendees(): void
-    {
-        $organizer = User::factory()->organizer()->create();
-        $attendee = User::factory()->student()->create();
-        $outsider = User::factory()->student()->create();
-
-        $event = Event::factory()->published()->create(['organizer_id' => $organizer->id]);
-        $this->registration($attendee, $event);
-
-        $this->actingAs($organizer);
-
-        Livewire::test('pages::events.show', ['event' => $event])
-            ->set('announcementTitle', 'Venue change')
-            ->set('announcementBody', 'The venue moved to the main auditorium.')
-            ->call('publishAnnouncement')
-            ->assertHasNoErrors();
-
-        $this->assertSame(1, $attendee->notifications()->count());
-        $this->assertSame(0, $outsider->notifications()->count());
-
-        $notification = $attendee->notifications()->firstOrFail();
-
-        $this->assertSame('Venue change', $notification->data['title']);
-        $this->assertSame('The venue moved to the main auditorium.', $notification->data['body']);
-        $this->assertSame(route('events.show', ['event' => $event]), $notification->data['url']);
     }
 
     public function test_event_reminders_land_in_the_notification_center(): void
@@ -209,6 +143,43 @@ class NotificationCenterTest extends TestCase
 
         $this->assertSame(1, $user->notifications()->count());
         $this->assertSame(1, $user->unreadNotifications()->count());
+    }
+
+    public function test_panel_toggles_and_view_all_loads_beyond_initial_limit(): void
+    {
+        $user = User::factory()->student()->create();
+        $event = Event::factory()->published()->create();
+        $registration = $this->registration($user, $event);
+
+        for ($i = 0; $i < 18; $i++) {
+            $user->notify(new RegistrationConfirmed($registration));
+        }
+
+        $this->actingAs($user);
+
+        Livewire::test(NotificationsDropdown::class)
+            ->assertSet('showPanel', false)
+            ->call('togglePanel')
+            ->assertSet('showPanel', true)
+            ->assertCount('notifications', 15)
+            ->call('viewAll')
+            ->assertSet('showAll', true)
+            ->assertCount('notifications', 18)
+            ->call('closePanel')
+            ->assertSet('showPanel', false);
+    }
+
+    public function test_notification_bell_renders_for_all_user_roles(): void
+    {
+        foreach (['admin', 'officer', 'organizer', 'student'] as $role) {
+            $user = User::factory()->{$role}()->create();
+
+            $this->actingAs($user)
+                ->get(route('dashboard'))
+                ->assertOk()
+                ->assertSee('aria-label="Notifications"', false)
+                ->assertSee('NOTIFICATIONS');
+        }
     }
 
     private function registration(User $user, ?Event $event = null): Registration

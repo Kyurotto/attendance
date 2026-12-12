@@ -52,7 +52,7 @@ new #[Title('Event details')] class extends Component {
         }
 
         abort_unless($event->isManagedBy(Auth::user()), 403);
-        abort_unless($event->isEditable(), 403);
+        abort_unless($event->isEditable(Auth::user()), 403);
 
         $this->event = $event;
         $this->organizer_id = $event->organizer_id;

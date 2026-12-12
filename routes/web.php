@@ -24,8 +24,6 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
     Route::get('my-registrations/calendar.ics', [CalendarExportController::class, 'registrations'])->name('registrations.calendar');
     Route::livewire('my-registrations', 'pages::registrations.index')->name('registrations.index');
 
-    Route::livewire('notifications', 'pages::notifications.index')->name('notifications.index');
-
     Route::get('certificates/{registration}/download', CertificateDownloadController::class)->name('certificates.download');
 
     Route::middleware('role:admin,organizer')->prefix('events')->name('events.')->group(function () {
@@ -48,6 +46,10 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
 
     Route::get('events/{event}/attendance-report', AttendanceReportController::class)->name('events.attendance.report');
     Route::livewire('checkin/{token}', 'pages::checkin.show')->middleware('throttle:30,1')->name('checkin.show');
+
+    Route::livewire('events/{event}/check-in', 'pages::checkin.event')
+        ->middleware(['signed', 'throttle:60,1'])
+        ->name('checkin.event');
 
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::livewire('analytics', 'pages::admin.analytics')->name('analytics.index');

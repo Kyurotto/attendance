@@ -106,14 +106,14 @@ class EventManagementTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_published_events_cannot_be_edited(): void
+    public function test_published_events_can_be_edited_by_organizer(): void
     {
         $organizer = User::factory()->organizer()->create();
         $event = Event::factory()->published()->create(['organizer_id' => $organizer->id]);
 
         $this->actingAs($organizer)
             ->get(route('events.edit', $event))
-            ->assertForbidden();
+            ->assertOk();
     }
 
     public function test_organizers_can_update_their_own_draft(): void
