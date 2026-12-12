@@ -126,6 +126,100 @@ new #[Title('Students')] class extends Component {
         return Department::query()->orderBy('name')->get();
     }
 
+    /**
+     * Active students grouped by program, year level and section for the
+     * total-students card above the table (``BSIS - 1A`` => count), split
+     * into senior high and college. Students without a program still show
+     * in the table below but have no group to count into.
+     *
+     * @return array{shs: array<int, array{label: string, total: int}>, college: array<int, array{label: string, total: int}>, shs_total: int, college_total: int, total: int}
+     */
+    #[Computed]
+    public function enrollmentStats(): array
+    {
+        $groups = Student::query()
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
+            ->whereNotNull('program')
+            ->where('program', '!=', '')
+            ->where('program', '!=', 'N/A')
+            ->select('program', 'year_level', 'section')
+            ->selectRaw('COUNT(*) as total')
+            ->groupBy('program', 'year_level', 'section')
+            ->orderByRaw("case when upper(students.program) like 'SHS-%' then 1 else 0 end")
+            ->orderBy('program')
+            ->orderBy('year_level')
+            ->orderBy('section')
+            ->get();
+
+        // Merge groups that spell the same label differently (year 1 +
+        // section "A" and year 1 + section "1A" are both "BSIS - 1A").
+        $rows = [];
+        $total = 0;
+
+        foreach ($groups as $group) {
+            $label = $this->enrollmentLabel($group->program, $group->year_level, $group->section);
+            $rows[$label] = ($rows[$label] ?? 0) + (int) $group->total;
+            $total += (int) $group->total;
+        }
+
+        $split = collect($rows)->partition(
+            fn (int $count, string $label): bool => str_starts_with(strtoupper($label), 'SHS-'),
+        );
+
+        $toRows = fn (Collection $items): array => $items
+            ->map(fn (int $count, string $label): array => ['label' => $label, 'total' => $count])
+            ->values()->all();
+
+        return [
+            'shs' => $toRows($split[0]),
+            'college' => $toRows($split[1]),
+            'shs_total' => (int) $split[0]->sum(),
+            'college_total' => (int) $split[1]->sum(),
+            'total' => $total,
+        ];
+    }
+
+    /**
+     * One stats-card label from whatever the row carries:
+     * ``BSIS-1A`` (program and section joined with a dash, no spaces)
+     * for both college and SHS, e.g. ``BSIS-2``, ``DHT-1C``,
+     * ``SHS-HUMSS-G11 Amiable``. The year level only fills in the
+     * section when the section is a bare letter (``A`` under year 1)
+     * or when no section was stored at all.
+     */
+    private function enrollmentLabel(?string $program, ?int $yearLevel, ?string $section): string
+    {
+        $program = strtoupper(trim((string) $program));
+        $section = trim((string) $section);
+
+        // SHS sections already spell out the grade level (``G11 Amiable``),
+        // so every SHS row reads as its own section, not a strand total.
+        if (str_starts_with($program, 'SHS-')) {
+            return $section === '' ? $program : "{$program}-{$section}";
+        }
+
+        if ($section === '') {
+            return $yearLevel === null ? $program : "{$program}-{$yearLevel}";
+        }
+
+        $tail = $section;
+
+        if ($yearLevel !== null) {
+            if (preg_match('/^(\d+)\s*-?\s*(.*)$/', $tail, $m) && (int) $m[1] === $yearLevel) {
+                // section already starts with the year: "1A" / "1-A" / "1"
+                $tail = $yearLevel.$m[2];
+            } elseif (preg_match('/^[A-Za-z]{1,3}$/', $tail)) {
+                // bare section letter: "A" under year 1
+                $tail = $yearLevel.$tail;
+            } else {
+                // section already carries its year ("2-Irreg"): keep as-is
+                $tail = $section;
+            }
+        }
+
+        return "{$program}-{$tail}";
+    }
+
     public function create(): void
     {
         $this->resetForNewStudent();
@@ -212,7 +306,7 @@ new #[Title('Students')] class extends Component {
         $this->importedStudents = null;
         $this->editingImportedIndex = null;
         $this->resetPage();
-        unset($this->students);
+        unset($this->students, $this->enrollmentStats);
 
         Flux::modal('import-preview')->close();
         Flux::toast(variant: 'success', text: __('Students imported successfully.'));
@@ -323,7 +417,7 @@ new #[Title('Students')] class extends Component {
             AuditLog::record('student.created', "Created student {$created->student_no}.", $created);
         });
 
-        unset($this->students);
+        unset($this->students, $this->enrollmentStats);
 
         Flux::modal('student-form')->close();
 
@@ -343,7 +437,7 @@ new #[Title('Students')] class extends Component {
             $student,
         );
 
-        unset($this->students);
+        unset($this->students, $this->enrollmentStats);
 
         Flux::toast(variant: 'success', text: __('Account status updated.'));
     }
@@ -447,6 +541,61 @@ new #[Title('Students')] class extends Component {
                 {{ __('Add student') }}
             </flux:button>
         </div>
+    </div>
+
+    <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700 sm:p-5">
+        <div>
+            <flux:heading level="2">{{ __('Total students') }}</flux:heading>
+            <flux:subheading>{{ __('Active students by program, year level, and section. SHS is listed per section (e.g. SHS-ABM-G11 Adoration -BE).') }}</flux:subheading>
+        </div>
+
+        <div class="mt-5 grid gap-8 md:grid-cols-2 md:gap-0">
+            <div class="flex h-full flex-col md:pe-8">
+                <h3 class="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">{{ __('Senior High School') }}</h3>
+
+                <div class="mt-3 h-64 overflow-y-auto pe-1 sm:h-80">
+                    @forelse ($this->enrollmentStats['shs'] as $row)
+                        <div class="flex items-baseline justify-between gap-4 border-b border-zinc-100 px-1 py-2.5 last:border-0 dark:border-white/10" wire:key="total-shs-{{ $row['label'] }}">
+                            <span class="min-w-0 truncate text-sm font-medium text-zinc-700 dark:text-zinc-200">{{ $row['label'] }}</span>
+                            <span class="w-14 shrink-0 text-end text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">{{ $row['total'] }}</span>
+                        </div>
+                    @empty
+                        <flux:text size="sm" class="py-2 text-zinc-500">{{ __('No senior high students yet.') }}</flux:text>
+                    @endforelse
+                </div>
+
+                <div class="mt-auto pt-3">
+                    <div class="flex items-baseline justify-between gap-4 border-t border-zinc-200 px-1 pt-3 dark:border-zinc-700">
+                        <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{{ __('Total SHS') }}</span>
+                        <span class="w-14 shrink-0 text-end text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">{{ $this->enrollmentStats['shs_total'] }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex h-full flex-col md:border-s md:border-zinc-200 md:ps-8 md:dark:border-zinc-700">
+                <h3 class="text-xs font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">{{ __('College') }}</h3>
+
+                <div class="mt-3 h-64 overflow-y-auto pe-1 sm:h-80">
+                    @forelse ($this->enrollmentStats['college'] as $row)
+                        <div class="flex items-baseline justify-between gap-4 border-b border-zinc-100 px-1 py-2.5 last:border-0 dark:border-white/10" wire:key="total-college-{{ $row['label'] }}">
+                            <span class="min-w-0 truncate text-sm font-medium text-zinc-700 dark:text-zinc-200">{{ $row['label'] }}</span>
+                            <span class="w-14 shrink-0 text-end text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">{{ $row['total'] }}</span>
+                        </div>
+                    @empty
+                        <flux:text size="sm" class="py-2 text-zinc-500">{{ __('No college students yet.') }}</flux:text>
+                    @endforelse
+                </div>
+
+                <div class="mt-auto pt-3">
+                    <div class="flex items-baseline justify-between gap-4 border-t border-zinc-200 px-1 pt-3 dark:border-zinc-700">
+                        <span class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{{ __('Total College') }}</span>
+                        <span class="w-14 shrink-0 text-end text-sm font-semibold text-zinc-900 tabular-nums dark:text-white">{{ $this->enrollmentStats['college_total'] }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        
     </div>
 
     <flux:table :paginate="$this->students">
