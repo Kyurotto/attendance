@@ -63,6 +63,45 @@ class StudentManagementTest extends TestCase
             ->assertSeeInOrder(['COL-0001', 'COL-0002', 'SHS-0001', 'NONE-01']);
     }
 
+    public function test_enrollment_stats_count_active_students_by_program_year_and_section(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        // Two spellings of the same group: year 1 + section "A" and
+        // year 1 + section "1A" both read as "BSIS - 1A".
+        Student::factory()->create([
+            'student_no' => 'ENR-0001', 'program' => 'BSIS', 'year_level' => 1, 'section' => 'A',
+        ]);
+        Student::factory()->create([
+            'student_no' => 'ENR-0002', 'program' => 'BSIS', 'year_level' => 1, 'section' => '1A',
+        ]);
+        Student::factory()->create([
+            'student_no' => 'ENR-0003', 'program' => 'BSIS', 'year_level' => 4, 'section' => '4',
+        ]);
+        // SHS sections keep their imported spelling.
+        Student::factory()->create([
+            'student_no' => 'ENR-0004', 'program' => 'SHS-HUMSS', 'year_level' => null, 'section' => 'G11 Amiable',
+        ]);
+        // Inactive accounts are not enrollees.
+        Student::factory()->create([
+            'student_no' => 'ENR-0005', 'program' => 'BSIS', 'year_level' => 1, 'section' => 'A',
+            'user_id' => User::factory()->student()->inactive()->create(),
+        ]);
+
+        $this->actingAs($admin);
+
+        Livewire::test('pages::admin.students')
+            ->assertSee('Total students')
+            ->assertSee('Senior High School')
+            ->assertSee('College')
+            ->assertSee('BSIS-1A')
+            ->assertSee('BSIS-4')
+            ->assertSee('SHS-HUMSS-G11 Amiable')
+            ->assertSet('enrollmentStats.total', 4)
+            ->assertSet('enrollmentStats.college_total', 3)
+            ->assertSet('enrollmentStats.shs_total', 1);
+    }
+
     public function test_admins_can_create_a_student_account_and_profile(): void
     {
         $admin = User::factory()->admin()->create();

@@ -36,11 +36,11 @@ new #[Title('Users')] class extends Component {
     {
         return User::query()
             ->when($this->search !== '', function ($query): void {
-                $term = '%'.$this->search.'%';
+                $term = '%' . $this->search . '%';
 
-                $query->where(fn ($user) => $user->where('name', 'like', $term)->orWhere('email', 'like', $term));
+                $query->where(fn($user) => $user->where('name', 'like', $term)->orWhere('email', 'like', $term));
             })
-            ->when($this->roleFilter !== '', fn ($query) => $query->where('role', $this->roleFilter))
+            ->when($this->roleFilter !== '', fn($query) => $query->where('role', $this->roleFilter))
             ->orderBy('name')
             ->paginate(10);
     }
@@ -100,14 +100,10 @@ new #[Title('Users')] class extends Component {
             return;
         }
 
-        $user->is_active = ! $user->is_active;
+        $user->is_active = !$user->is_active;
         $user->save();
 
-        AuditLog::record(
-            $user->is_active ? 'user.activated' : 'user.deactivated',
-            "Changed account status for {$user->name}.",
-            $user,
-        );
+        AuditLog::record($user->is_active ? 'user.activated' : 'user.deactivated', "Changed account status for {$user->name}.", $user);
 
         unset($this->users);
 
@@ -119,7 +115,9 @@ new #[Title('Users')] class extends Component {
     <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
             <flux:heading level="1">{{ __('Users') }}</flux:heading>
-            <flux:subheading>{{ __('Manage account roles and activation. Student profiles are managed on the Students page.') }}</flux:subheading>
+            <flux:subheading>
+                {{ __('Manage account roles and activation. Student profiles are managed on the Students page.') }}
+            </flux:subheading>
         </div>
 
         <div class="flex items-end gap-3">
@@ -131,7 +129,8 @@ new #[Title('Users')] class extends Component {
                 @endforeach
             </flux:select>
 
-            <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search name or email')" class="w-64" />
+            <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass"
+                :placeholder="__('Search name or email')" class="w-64" />
         </div>
     </div>
 
@@ -154,11 +153,8 @@ new #[Title('Users')] class extends Component {
                     </flux:table.cell>
 
                     <flux:table.cell>
-                        <flux:select
-                            class="w-48"
-                            :disabled="$user->id === auth()->id()"
-                            wire:change="updateRole({{ $user->id }}, $event.target.value)"
-                        >
+                        <flux:select class="w-48" :disabled="$user->id === auth()->id()"
+                            wire:change="updateRole({{ $user->id }}, $event.target.value)">
                             @foreach (UserRole::cases() as $role)
                                 <flux:select.option :value="$role->value" :selected="$user->role === $role">
                                     {{ $role->label() }}
@@ -174,12 +170,8 @@ new #[Title('Users')] class extends Component {
                     </flux:table.cell>
 
                     <flux:table.cell class="text-end">
-                        <flux:button
-                            size="sm"
-                            variant="ghost"
-                            :disabled="$user->id === auth()->id()"
-                            wire:click="toggleActive({{ $user->id }})"
-                        >
+                        <flux:button size="sm" variant="ghost" :disabled="$user->id === auth()->id()"
+                            wire:click="toggleActive({{ $user->id }})">
                             {{ $user->is_active ? __('Deactivate') : __('Activate') }}
                         </flux:button>
                     </flux:table.cell>

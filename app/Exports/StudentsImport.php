@@ -48,7 +48,7 @@ class StudentsImport implements ToCollection
         'department' => ['department', 'dept', 'college'],
         'program' => ['program', 'course', 'degree'],
         'year_level' => ['yearlevel', 'year', 'yrlevel'],
-        'section' => ['section', 'strands', 'track', 'strand'],
+        'section' => ['sectionclass', 'section', 'strands', 'track', 'strand'],
     ];
 
     public function collection(Collection $rows): Collection
@@ -167,7 +167,9 @@ class StudentsImport implements ToCollection
                 continue;
             }
             foreach (self::ALIASES as $field => $aliases) {
-                if (in_array($norm, $aliases, true) && ! isset($map[$field])) {
+                // ponytail: 'Section / Class' (normalizes to sectionclass) must win over 'Section' — in Masterlist layouts col B 'Section' holds dates on data rows, so let a later sectionclass column overwrite an earlier section one.
+                $isSectionClass = $field === 'section' && $norm === 'sectionclass';
+                if (in_array($norm, $aliases, true) && (! isset($map[$field]) || $isSectionClass)) {
                     $map[$field] = $i;
                     break;
                 }
