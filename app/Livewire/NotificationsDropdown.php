@@ -13,9 +13,7 @@ use Livewire\Component;
 class NotificationsDropdown extends Component
 {
     public bool $showPanel = false;
-
     public bool $unreadOnly = false;
-
     public bool $showAll = false;
 
     #[Computed]
