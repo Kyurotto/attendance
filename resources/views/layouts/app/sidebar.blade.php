@@ -24,25 +24,7 @@
 
                     </flux:sidebar.group>
 
-                    @php
-                        $eventsGroupActive = request()->routeIs('events.browse')
-                            || request()->routeIs('events.show')
-                            || request()->routeIs('events.calendar')
-                            || request()->routeIs('registrations.*')
-                            || request()->routeIs('events.index')
-                            || request()->routeIs('events.create')
-                            || request()->routeIs('events.edit')
-                            || request()->routeIs('events.attendees')
-                            || request()->routeIs('admin.events.*');
-                        $administrationGroupActive = request()->routeIs('admin.analytics.*')
-                            || request()->routeIs('admin.departments.*')
-                            || request()->routeIs('admin.students.*')
-                            || request()->routeIs('admin.users.*')
-                            || request()->routeIs('admin.audit.*');
-                    @endphp
-
-                    <ui-disclosure-group exclusive class="flex flex-col">
-                    <flux:sidebar.group :heading="__('Events')" expandable icon="calendar-days" :expanded="$eventsGroupActive">
+                    <flux:sidebar.group :heading="__('Events')" class="grid">
                     <flux:sidebar.item icon="calendar-days" :href="route('events.browse')" :current="request()->routeIs('events.browse') || request()->routeIs('events.show')" wire:navigate>
                         {{ __('Browse events') }}
                     </flux:sidebar.item>
