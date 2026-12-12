@@ -12,4 +12,10 @@
 @fonts
 
 @vite(['resources/css/app.css', 'resources/js/app.js'])
-@fluxAppearance
+@if($forceDark ?? false)
+    {{-- App-only theme: keep auth pages dark regardless of the saved appearance. --}}
+    <style>:root.dark { color-scheme: dark; }</style>
+    <script>document.documentElement.classList.add('dark');</script>
+@else
+    @fluxAppearance
+@endif

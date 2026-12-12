@@ -18,6 +18,19 @@
             </div>
         </div>
         <flux:menu.separator />
+        <flux:menu.heading>{{ __('Appearance') }}</flux:menu.heading>
+        <flux:menu.radio.group x-data x-model="$flux.appearance">
+            <flux:menu.radio value="light">
+                <flux:icon name="sun" class="size-4" /> {{ __('Light') }}
+            </flux:menu.radio>
+            <flux:menu.radio value="dark">
+                <flux:icon name="moon" class="size-4" /> {{ __('Dark') }}
+            </flux:menu.radio>
+            <flux:menu.radio value="system">
+                <flux:icon name="computer-desktop" class="size-4" /> {{ __('System') }}
+            </flux:menu.radio>
+        </flux:menu.radio.group>
+        <flux:menu.separator />
         <flux:menu.radio.group>
             <flux:menu.item :href="route('profile.edit')" icon="cog" wire:navigate>
                 {{ __('Settings') }}

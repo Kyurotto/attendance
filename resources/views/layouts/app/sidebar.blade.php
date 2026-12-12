@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         @include('partials.head')
     </head>
@@ -56,7 +56,7 @@
                 </flux:sidebar.group>
 
                 @if (auth()->user()->isAdmin())
-                    <flux:sidebar.group :heading="__('Administration')" class="grid">
+                    <flux:sidebar.group :heading="__('Administration')" expandable icon="shield-check" :expanded="$administrationGroupActive && ! $eventsGroupActive">
                         <flux:sidebar.item icon="chart-bar" :href="route('admin.analytics.index')" :current="request()->routeIs('admin.analytics.*')" wire:navigate>
                             {{ __('Analytics') }}
                         </flux:sidebar.item>
@@ -78,6 +78,7 @@
                         </flux:sidebar.item>
                     </flux:sidebar.group>
                 @endif
+                    </ui-disclosure-group>
             </flux:sidebar.nav>
 
             <flux:spacer />
@@ -115,6 +116,22 @@
                                 </div>
                             </div>
                         </div>
+                    </flux:menu.radio.group>
+
+                    <flux:menu.separator />
+
+                    <flux:menu.heading>{{ __('Appearance') }}</flux:menu.heading>
+
+                    <flux:menu.radio.group x-data x-model="$flux.appearance">
+                        <flux:menu.radio value="light">
+                            <flux:icon name="sun" class="size-4" /> {{ __('Light') }}
+                        </flux:menu.radio>
+                        <flux:menu.radio value="dark">
+                            <flux:icon name="moon" class="size-4" /> {{ __('Dark') }}
+                        </flux:menu.radio>
+                        <flux:menu.radio value="system">
+                            <flux:icon name="computer-desktop" class="size-4" /> {{ __('System') }}
+                        </flux:menu.radio>
                     </flux:menu.radio.group>
 
                     <flux:menu.separator />
