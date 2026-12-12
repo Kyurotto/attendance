@@ -15,8 +15,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $department_id
  * @property string|null $program
  * @property int|null $year_level
+ * @property string|null $section
  */
-#[Fillable(['user_id', 'student_no', 'department_id', 'program', 'year_level'])]
+#[Fillable(['user_id', 'student_no', 'department_id', 'program', 'year_level', 'section'])]
 class Student extends Model
 {
     /** @use HasFactory<StudentFactory> */
