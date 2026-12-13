@@ -1,11 +1,13 @@
 <?php
 
 use App\Http\Controllers\AdminAnalyticsExportController;
+use App\Http\Controllers\AdminStudentAttendanceExportController;
 use App\Http\Controllers\AttendanceReportController;
 use App\Http\Controllers\CalendarExportController;
 use App\Http\Controllers\CertificateAssetController;
 use App\Http\Controllers\CertificateDownloadController;
 use App\Http\Controllers\CertificatePreviewController;
+use App\Http\Controllers\MyAttendanceExportController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome')->name('home');
@@ -14,7 +16,7 @@ Route::livewire('verify/{code}', 'pages::certificates.verify')->name('certificat
 
 Route::livewire('join/{token}', 'pages::events.join')->middleware('throttle:20,1')->name('events.join');
 
-Route::middleware(['auth', 'verified', 'active'])->group(function () {
+Route::middleware(['auth', 'active'])->group(function () {
     Route::livewire('dashboard', 'pages::dashboard')->name('dashboard');
 
     Route::livewire('events/browse', 'pages::events.browse')->name('events.browse');
@@ -23,6 +25,8 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
     Route::get('events/{event}/calendar.ics', [CalendarExportController::class, 'event'])->name('events.calendar.event');
     Route::get('my-registrations/calendar.ics', [CalendarExportController::class, 'registrations'])->name('registrations.calendar');
     Route::livewire('my-registrations', 'pages::registrations.index')->name('registrations.index');
+    Route::livewire('my-attendance', 'pages::attendance.index')->name('attendance.index');
+    Route::get('my-attendance/export', MyAttendanceExportController::class)->name('attendance.export');
 
     Route::get('certificates/{registration}/download', CertificateDownloadController::class)->name('certificates.download');
 
@@ -54,8 +58,16 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::livewire('analytics', 'pages::admin.analytics')->name('analytics.index');
         Route::get('analytics/export', AdminAnalyticsExportController::class)->name('analytics.export');
+        Route::livewire('divisions', 'pages::admin.divisions')->name('divisions.index');
         Route::livewire('departments', 'pages::admin.departments')->name('departments.index');
+        Route::livewire('academic-years', 'pages::admin.academic-years')->name('academic-years.index');
+        Route::livewire('programs', 'pages::admin.programs')->name('programs.index');
+        Route::livewire('sections', 'pages::admin.sections')->name('sections.index');
         Route::livewire('students', 'pages::admin.students')->name('students.index');
+        Route::livewire('students/qr-print', 'pages::admin.students-qr-print')->name('students.qr-print');
+        Route::livewire('students/{student}/attendance', 'pages::admin.student-attendance')->name('students.attendance');
+        Route::get('students/{student}/attendance/export', AdminStudentAttendanceExportController::class)->name('students.attendance.export');
+        Route::livewire('students/{student}/qr', 'pages::admin.student-qr')->name('students.qr');
         Route::livewire('users', 'pages::admin.users')->name('users.index');
         Route::livewire('users/admin', 'pages::admin.users')->name('users.admin');
         Route::livewire('users/students', 'pages::admin.users')->name('users.students');

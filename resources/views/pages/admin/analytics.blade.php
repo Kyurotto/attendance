@@ -54,7 +54,7 @@ new #[Title('Analytics')] class extends Component {
         </div>
     </div>
 
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
             <flux:text size="sm">{{ __('Events held') }}</flux:text>
             <div class="mt-1 text-2xl font-semibold tabular-nums">{{ $this->report['totals']['events'] }}</div>
@@ -68,6 +68,12 @@ new #[Title('Analytics')] class extends Component {
         <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
             <flux:text size="sm">{{ __('Checked in') }}</flux:text>
             <div class="mt-1 text-2xl font-semibold tabular-nums">{{ $this->report['totals']['checked_in'] }}</div>
+        </div>
+
+        <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
+            <flux:text size="sm">{{ __('Timed out') }}</flux:text>
+            <div class="mt-1 text-2xl font-semibold tabular-nums">{{ $this->report['totals']['timed_out'] }}</div>
+            <flux:text size="sm">{{ $this->report['totals']['timeout_rate'] }}% {{ __('of checked-in') }}</flux:text>
         </div>
 
         <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">

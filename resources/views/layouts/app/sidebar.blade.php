@@ -32,7 +32,7 @@
                     :heading="__('Events')"
                     expandable
                     icon="calendar-days"
-                    :expanded="request()->routeIs(['events.browse', 'events.show', 'events.calendar', 'registrations.*', 'events.index', 'events.create', 'events.edit', 'events.attendees', 'admin.events.*'])"
+                    :expanded="request()->routeIs(['events.browse', 'events.show', 'events.calendar', 'registrations.*', 'attendance.*', 'events.index', 'events.create', 'events.edit', 'events.attendees', 'admin.events.*'])"
                 >
                     <flux:sidebar.item icon="calendar-days" :href="route('events.browse')" :current="request()->routeIs('events.browse') || request()->routeIs('events.show')" wire:navigate>
                         {{ __('Browse events') }}
@@ -44,6 +44,10 @@
 
                     <flux:sidebar.item icon="qr-code" :href="route('registrations.index')" :current="request()->routeIs('registrations.*')" wire:navigate>
                         {{ __('My registrations') }}
+                    </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="clock" :href="route('attendance.index')" :current="request()->routeIs('attendance.*')" wire:navigate>
+                        {{ __('My attendance') }}
                     </flux:sidebar.item>
 
                     @if (auth()->user()->canManageEvents())
@@ -73,9 +77,27 @@
                         {{ __('Analytics') }}
                     </flux:sidebar.item>
 
+                    <flux:sidebar.item icon="squares-2x2" :href="route('admin.divisions.index')" :current="request()->routeIs('admin.divisions.*')" wire:navigate>
+                        {{ __('Divisions') }}
+                    </flux:sidebar.item>
+
                     <flux:sidebar.item icon="building-office-2" :href="route('admin.departments.index')" :current="request()->routeIs('admin.departments.*')" wire:navigate>
                         {{ __('Departments') }}
                     </flux:sidebar.item>
+
+                    <flux:sidebar.group :heading="__('Academic Setup')" expandable icon="book-open" :expanded="request()->routeIs(['admin.academic-years.*', 'admin.programs.*', 'admin.sections.*'])">
+                        <flux:sidebar.item icon="calendar" :href="route('admin.academic-years.index')" :current="request()->routeIs('admin.academic-years.*')" wire:navigate>
+                            {{ __('Academic years') }}
+                        </flux:sidebar.item>
+
+                        <flux:sidebar.item icon="book-open" :href="route('admin.programs.index')" :current="request()->routeIs('admin.programs.*')" wire:navigate>
+                            {{ __('Programs / Strands') }}
+                        </flux:sidebar.item>
+
+                        <flux:sidebar.item icon="queue-list" :href="route('admin.sections.index')" :current="request()->routeIs('admin.sections.*')" wire:navigate>
+                            {{ __('Sections') }}
+                        </flux:sidebar.item>
+                    </flux:sidebar.group>
 
                     {{-- Was a plain group nested inside the Administration disclosure: invisible/broken in the icon rail. Expandable now. --}}
                     <flux:sidebar.group :heading="__('Users')" expandable icon="users" :expanded="request()->routeIs('admin.users.*')">
@@ -197,3 +219,4 @@
         @fluxScripts
     </body>
 </html>
+

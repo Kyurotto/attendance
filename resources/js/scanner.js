@@ -130,7 +130,9 @@ function registerEventScanner() {
 
     registered = true;
 
-    window.Alpine.data('eventScanner', ({ onScan }) => ({
+    const eventScanner = ({ onScan, elementId = 'qr-reader' }) => ({
+        onScan,
+        elementId,
         scanner: null,
         running: false,
         starting: false,
@@ -189,7 +191,9 @@ function registerEventScanner() {
                     this.busy = true;
 
                     try {
-                        await onScan(decodedText);
+                        await this.onScan(decodedText);
+                    } catch (error) {
+                        this.error = error?.message ?? String(error);
                     } finally {
                         window.setTimeout(() => {
                             this.busy = false;
@@ -209,7 +213,7 @@ function registerEventScanner() {
                     }
 
                     const instance = new Html5Qrcode(
-                        'qr-reader',
+                        this.elementId,
                         formats ? { formatsToSupport: formats } : undefined,
                     );
 
@@ -227,7 +231,7 @@ function registerEventScanner() {
                             return;
                         }
 
-                        await waitForVideoReady(document.getElementById('qr-reader'));
+                        await waitForVideoReady(document.getElementById(this.elementId));
 
                         if (this.startToken !== token) {
                             await disposeScanner(instance);
@@ -270,6 +274,72 @@ function registerEventScanner() {
             this.running = false;
 
             await disposeScanner(instance);
+        },
+    });
+
+    window.Alpine.data('eventScanner', eventScanner);
+
+    // Students: live in-app camera when the page is served over HTTPS (or
+    // localhost). Plain http://LAN-IP blocks getUserMedia, so the scan falls
+    // back to a camera photo decoded in the browser instead.
+    window.Alpine.data('ticketScanner', ({ elementId = 'ticket-qr-reader' } = {}) => ({
+        ...eventScanner({ onScan: null, elementId }),
+
+        cameraAvailable: window.isSecureContext && !! navigator.mediaDevices?.getUserMedia,
+
+        async onScan(text) {
+            const url = this.checkInUrl(text);
+
+            if (url !== null) {
+                window.location.assign(url);
+            }
+        },
+
+        async handlePhoto(event) {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+
+            if (! file || this.busy) {
+                return;
+            }
+
+            this.busy = true;
+            this.error = null;
+
+            try {
+                const { Html5Qrcode } = await loadHtml5Qrcode();
+                const text = await new Html5Qrcode(elementId).scanFile(file, false);
+                const url = this.checkInUrl(text);
+
+                if (url !== null) {
+                    window.location.assign(url);
+                }
+            } catch (error) {
+                // A refused address already wrote its own message.
+                this.error ??= 'Could not read a QR code from that photo. Get the whole code in the frame and try again.';
+            } finally {
+                this.busy = false;
+            }
+        },
+
+        // Only this app's own links are followed; any other QR is refused
+        // instead of redirecting the student somewhere else.
+        checkInUrl(text) {
+            let url = null;
+
+            try {
+                url = new URL(text, window.location.origin);
+            } catch (error) {
+                url = null;
+            }
+
+            if (url === null || url.host !== window.location.host) {
+                this.error = 'That QR code is not an attendance code for this app.';
+
+                return null;
+            }
+
+            return url.href;
         },
     }));
 }

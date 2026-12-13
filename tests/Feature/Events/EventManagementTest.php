@@ -5,7 +5,9 @@ namespace Tests\Feature\Events;
 use App\Enums\EventStatus;
 use App\Models\Event;
 use App\Models\User;
+use App\Notifications\EventUpdated;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -149,5 +151,100 @@ class EventManagementTest extends TestCase
             ->call('delete', $event->id);
 
         $this->assertSoftDeleted('events', ['id' => $event->id]);
+    }
+
+    public function test_organizer_updating_published_event_notifies_students(): void
+    {
+        Notification::fake();
+
+        $organizer = User::factory()->organizer()->create();
+        $event = Event::factory()->published()->create(['organizer_id' => $organizer->id]);
+
+        $student1 = User::factory()->student()->create();
+        $student2 = User::factory()->student()->create();
+        User::factory()->organizer()->create(); // Should not be notified
+        User::factory()->inactive()->student()->create(); // Should not be notified (inactive)
+
+        $this->actingAs($organizer);
+
+        Livewire::test('pages::events.form', ['event' => $event])
+            ->set('title', 'Updated Title')
+            ->set('venue', 'Updated Venue')
+            ->set('starts_at', $event->starts_at->format('Y-m-d\TH:i'))
+            ->call('save', false)
+            ->assertHasNoErrors();
+
+        // Assert notifications were sent to active students only
+        Notification::assertSentTo($student1, EventUpdated::class, function ($notification) use ($event, $student1) {
+            $data = $notification->toArray($student1);
+            return $notification->event->id === $event->id
+                && data_get($data, 'icon') === 'arrow-path'
+                && data_get($data, 'color') === 'blue';
+        });
+
+        Notification::assertSentTo($student2, EventUpdated::class);
+    }
+
+    public function test_admin_updating_published_event_notifies_students(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->admin()->create();
+        $event = Event::factory()->published()->create();
+
+        $student = User::factory()->student()->create();
+
+        $this->actingAs($admin);
+
+        Livewire::test('pages::events.form', ['event' => $event])
+            ->set('title', 'Admin Updated Title')
+            ->set('venue', 'Admin Updated Venue')
+            ->set('starts_at', $event->starts_at->format('Y-m-d\TH:i'))
+            ->call('save', false)
+            ->assertHasNoErrors();
+
+        Notification::assertSentTo($student, EventUpdated::class);
+    }
+
+    public function test_draft_event_update_does_not_notify_students(): void
+    {
+        Notification::fake();
+
+        $organizer = User::factory()->organizer()->create();
+        $event = Event::factory()->create(['organizer_id' => $organizer->id, 'status' => EventStatus::Draft]);
+
+        $student = User::factory()->student()->create();
+
+        $this->actingAs($organizer);
+
+        Livewire::test('pages::events.form', ['event' => $event])
+            ->set('title', 'Updated Draft Title')
+            ->call('save', false)
+            ->assertHasNoErrors();
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_submitting_published_event_for_approval_does_not_notify_students(): void
+    {
+        Notification::fake();
+
+        $organizer = User::factory()->organizer()->create();
+        $event = Event::factory()->published()->create(['organizer_id' => $organizer->id]);
+
+        $student = User::factory()->student()->create();
+
+        $this->actingAs($organizer);
+
+        Livewire::test('pages::events.form', ['event' => $event])
+            ->set('title', 'Submitted for Re-approval')
+            ->call('save', true) // submit = true
+            ->assertHasNoErrors();
+
+        // Event status should change to Pending
+        $event->refresh();
+        $this->assertSame(EventStatus::Pending, $event->status);
+
+        Notification::assertNothingSent();
     }
 }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\RegistrationStatus;
+use App\Models\AttendanceEntry;
 use App\Models\AuditLog;
 use App\Models\Event;
 use App\Models\EventSession;
@@ -12,6 +13,7 @@ use App\Support\CheckInThrottle;
 use App\Support\SessionCheckIn;
 use App\Support\WaitlistPromoter;
 use Flux\Flux;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -25,9 +27,14 @@ new #[Title('Attendees')] class extends Component {
     #[Locked]
     public Event $event;
 
+    #[Url(as: 'q')]
     public string $search = '';
 
+    #[Url(as: 'status')]
     public string $statusFilter = '';
+
+    #[Url(as: 'attendance')]
+    public string $attendanceFilter = '';
 
     public string $walkInStudentNo = '';
 
@@ -105,7 +112,8 @@ new #[Title('Attendees')] class extends Component {
     {
         $session = $this->selectedSession;
 
-        $closesAt = $session?->checkInClosesAt() ?? $this->event->checkInClosesAt();
+        $windows = $this->event->attendanceWindows();
+        $closesAt = $session?->checkInClosesAt() ?? (end($windows)['closes'] ?? $this->event->checkInClosesAt());
 
         $expires = ($closesAt->isFuture() ? $closesAt : now()->addHours(2))->copy()->addHour();
 
@@ -146,7 +154,7 @@ new #[Title('Attendees')] class extends Component {
     public function registrations(): Collection
     {
         return $this->event->registrations()
-            ->with(['user.student.department', 'checkedInBy', 'sessionAttendance'])
+            ->with(['user.student.department', 'checkedInBy', 'checkedOutBy', 'attendanceEntries', 'sessionAttendance.checkedInBy', 'sessionAttendance.checkedOutBy'])
             ->when($this->search !== '', function ($query) {
                 $term = '%'.$this->search.'%';
 
@@ -158,6 +166,27 @@ new #[Title('Attendees')] class extends Component {
                 });
             })
             ->when($this->statusFilter !== '', fn ($query) => $query->where('status', $this->statusFilter))
+            ->when($this->attendanceFilter !== '', function ($query): void {
+                $sessionId = $this->selectedSession()?->id;
+
+                if ($sessionId) {
+                    match ($this->attendanceFilter) {
+                        'timed_in' => $query->whereHas('sessionAttendance', fn ($q) => $q->where('event_session_id', $sessionId)->whereNull('checked_out_at')),
+                        'timed_out' => $query->whereHas('sessionAttendance', fn ($q) => $q->where('event_session_id', $sessionId)->whereNotNull('checked_out_at')),
+                        'not_timed_in' => $query->whereDoesntHave('sessionAttendance', fn ($q) => $q->where('event_session_id', $sessionId)),
+                        default => null,
+                    };
+
+                    return;
+                }
+
+                match ($this->attendanceFilter) {
+                    'timed_in' => $query->whereNotNull('checked_in_at')->whereNull('checked_out_at'),
+                    'timed_out' => $query->whereNotNull('checked_out_at'),
+                    'not_timed_in' => $query->whereNull('checked_in_at'),
+                    default => null,
+                };
+            })
             ->orderBy('id')
             ->get();
     }
@@ -179,6 +208,52 @@ new #[Title('Attendees')] class extends Component {
         ];
     }
 
+    public function pendingTimeOutCount(): int
+    {
+        $session = $this->selectedSession();
+
+        if ($this->event->hasSessions()) {
+            if ($session === null) {
+                return 0;
+            }
+
+            return $this->event->registrations()
+                ->whereIn('status', [RegistrationStatus::Registered, RegistrationStatus::CheckedIn])
+                ->whereHas('sessionAttendance', fn ($query) => $query->where('event_session_id', $session->id)->whereNull('checked_out_at'))
+                ->count();
+        }
+
+        return $this->event->registrations()
+            ->where(function ($query): void {
+                $query->whereHas('attendanceEntries', fn ($query) => $query->whereNull('timed_out_at'))
+                    ->orWhere(fn ($query) => $query->whereNotNull('checked_in_at')->whereNull('checked_out_at'));
+            })
+            ->count();
+    }
+
+    public function updatedSearch(): void
+    {
+        unset($this->registrations);
+    }
+
+    public function updatedStatusFilter(): void
+    {
+        unset($this->registrations);
+    }
+
+    public function updatedAttendanceFilter(): void
+    {
+        unset($this->registrations);
+    }
+
+    public function clearFilters(): void
+    {
+        $this->search = '';
+        $this->statusFilter = '';
+        $this->attendanceFilter = '';
+        unset($this->registrations);
+    }
+
     public function checkInByToken(string $decoded): void
     {
         abort_unless($this->event->canManageAttendance(Auth::user()), 403);
@@ -189,18 +264,7 @@ new #[Title('Attendees')] class extends Component {
             return;
         }
 
-        $registration = $this->event->registrations()
-            ->with(['user.student'])
-            ->where('qr_token', $this->extractToken($decoded))
-            ->first();
-
-        if ($registration === null) {
-            $this->scanResult(__('This ticket does not belong to this event.'), 'danger');
-
-            return;
-        }
-
-        $name = $registration->user->name;
+        $identifier = $this->extractToken($decoded);
         $session = $this->selectedSession();
 
         if ($this->event->hasSessions() && $session === null) {
@@ -209,54 +273,15 @@ new #[Title('Attendees')] class extends Component {
             return;
         }
 
-        if (! $registration->isActive()) {
-            $this->scanResult(__(':name has an inactive registration (:status).', [
-                'name' => $name,
-                'status' => $registration->status->label(),
-            ]), 'danger');
-
-            return;
-        }
-
-        if ($session !== null) {
-            $this->scanIntoSession($session, $registration, $name);
-
-            return;
-        }
-
-        if ($registration->isCheckedIn()) {
-            $this->scanResult(
-                __(':name was already checked in at :time.', [
-                    'name' => $name,
-                    'time' => $registration->checked_in_at?->format('g:i A'),
-                ]),
-                'warning',
-            );
-
-            return;
-        }
-
-        if (! $this->event->checkInIsOpen()) {
-            $this->scanResult(
-                __('Check-in is closed right now. Use manual check-in from the attendee list to override.'),
-                'danger',
-            );
-
-            return;
-        }
-
-        $registration->checkIn(Auth::user(), 'qr');
-
-        AuditLog::record(
-            'registration.checked_in',
-            "{$name} checked in to {$this->event->title} via QR.",
-            $registration,
-            ['method' => 'qr'],
-        );
+        $result = app(\App\Support\AttendanceScanner::class)->recordEvent($this->event, $identifier, Auth::user(), $session);
 
         unset($this->registrations, $this->counts, $this->sessions, $this->requiredSessionIds);
 
-        $this->scanResult(__(':name is checked in.', ['name' => $name]), 'success');
+        $variant = $result['ok']
+            ? 'success'
+            : (($result['status'] ?? '') === 'duplicate' ? 'warning' : 'danger');
+
+        $this->scanResult($result['message'], $variant);
     }
 
     private function scanIntoSession(EventSession $session, Registration $registration, string $name): void
@@ -340,19 +365,35 @@ new #[Title('Attendees')] class extends Component {
             return;
         }
 
-        if ($registration->isCheckedIn()) {
-            Flux::toast(variant: 'warning', text: __(':name is already checked in.', ['name' => $registration->user->name]));
+        $window = $this->event->openAttendanceWindow(type: 'in');
 
-            return;
-        }
-
-        if (! $this->event->checkInIsOpen()) {
+        if ($window === null) {
             $this->openOverride($registrationId);
 
             return;
         }
 
-        $this->recordManualCheckIn($registration, 'manual');
+        $entry = $registration->attendanceEntries()
+            ->where('event_id', $this->event->id)
+            ->where('period', $window['period'])
+            ->first();
+
+        if ($entry?->isTimedOut()) {
+            Flux::toast(variant: 'warning', text: __(':name already timed in and out for the :period.', [
+                'name' => $registration->user->name,
+                'period' => $entry->periodLabel(),
+            ]));
+
+            return;
+        }
+
+        if ($entry !== null) {
+            Flux::toast(variant: 'warning', text: __(':name is already checked in.', ['name' => $registration->user->name]));
+
+            return;
+        }
+
+        $this->recordManualCheckIn($registration, 'manual', $window['period']);
     }
 
     public function openOverride(int $registrationId, ?int $sessionId = null): void
@@ -424,16 +465,39 @@ new #[Title('Attendees')] class extends Component {
             return;
         }
 
-        if ($registration->isCheckedIn()) {
+        $period = $this->nextPeriodForOverride($registration);
+
+        if ($period === null) {
             $this->closeOverride();
-            Flux::toast(variant: 'warning', text: __(':name is already checked in.', ['name' => $registration->user->name]));
+            Flux::toast(variant: 'warning', text: __(':name already timed in and out for both periods.', ['name' => $registration->user->name]));
 
             return;
         }
 
-        $this->recordManualCheckIn($registration, $validated['overrideReason']);
+        $this->recordManualCheckIn($registration, $validated['overrideReason'], $period);
 
         $this->closeOverride();
+    }
+
+    /**
+     * Pick the morning or afternoon entry when an officer overrides the clock.
+     */
+    private function nextPeriodForOverride(Registration $registration): ?string
+    {
+        $periods = $registration->attendanceEntries()
+            ->where('event_id', $this->event->id)
+            ->pluck('period')
+            ->all();
+
+        $preferred = Carbon::now()->hour < 12 ? 'morning' : 'afternoon';
+
+        if (! in_array($preferred, $periods, true)) {
+            return $preferred;
+        }
+
+        $other = $preferred === 'morning' ? 'afternoon' : 'morning';
+
+        return in_array($other, $periods, true) ? null : $other;
     }
 
     private function closeOverride(): void
@@ -732,20 +796,201 @@ new #[Title('Attendees')] class extends Component {
             : __(':name checked in as a walk-in.', ['name' => $name]));
     }
 
-    private function recordManualCheckIn(Registration $registration, string $reason): void
+    private function recordManualCheckIn(Registration $registration, string $reason, string $period = 'morning'): void
     {
-        $registration->checkIn(Auth::user(), 'manual', $reason);
+        $now = now();
+
+        $registration->attendanceEntries()->firstOrCreate(
+            ['event_id' => $this->event->id, 'period' => $period],
+            ['timed_in_at' => $now, 'timed_in_by' => Auth::id(), 'method' => 'manual'],
+        );
+
+        $registration->forceFill([
+            'status' => RegistrationStatus::CheckedIn,
+            'checked_in_at' => $registration->checked_in_at ?? $now,
+            'checked_in_by' => $registration->checked_in_by ?? Auth::id(),
+            'check_in_method' => 'manual',
+            'checked_out_at' => null,
+            'checked_out_by' => null,
+            'notes' => $reason,
+        ])->save();
 
         AuditLog::record(
             'registration.checked_in',
             "{$registration->user->name} was manually checked in to {$this->event->title}.",
             $registration,
-            ['method' => 'manual', 'reason' => $reason],
+            ['method' => 'manual', 'reason' => $reason, 'period' => $period],
         );
 
         unset($this->registrations, $this->counts, $this->sessions, $this->requiredSessionIds);
 
         Flux::toast(variant: 'success', text: __(':name is checked in.', ['name' => $registration->user->name]));
+    }
+
+    public function manualTimeOut(int $registrationId): void
+    {
+        abort_unless($this->event->canManageAttendance(Auth::user()), 403);
+
+        if (! CheckInThrottle::manual(Auth::user())) {
+            Flux::toast(variant: 'danger', text: __('Too many check-in attempts. Wait a minute and try again.'));
+
+            return;
+        }
+
+        $registration = $this->findRegistration($registrationId);
+        $session = $this->selectedSession();
+
+        if ($this->event->hasSessions() && $session === null) {
+            Flux::toast(variant: 'danger', text: __('Choose a session before timing anyone out.'));
+
+            return;
+        }
+
+        if ($session !== null) {
+            $attendance = $registration->sessionAttendance()
+                ->where('event_session_id', $session->id)
+                ->first();
+
+            if (! $attendance || $attendance->checked_out_at !== null) {
+                Flux::toast(variant: 'warning', text: $attendance?->checked_out_at
+                    ? __(':name is already timed out of :session.', ['name' => $registration->user->name, 'session' => $session->title])
+                    : __(':name has not timed in to :session yet.', ['name' => $registration->user->name, 'session' => $session->title]));
+
+                return;
+            }
+
+            $attendance->update([
+                'checked_out_at' => now(),
+                'checked_out_by' => Auth::id(),
+            ]);
+
+            $registration->forceFill([
+                'checked_out_at' => $registration->checked_out_at ?? now(),
+                'checked_out_by' => $registration->checked_out_by ?? Auth::id(),
+            ])->save();
+
+            AuditLog::record(
+                'registration.checked_out',
+                "{$registration->user->name} was manually timed out of {$session->title}.",
+                $registration,
+                ['method' => 'manual', 'session_id' => $session->id],
+            );
+
+            unset($this->registrations, $this->counts, $this->sessions, $this->requiredSessionIds);
+
+            Flux::toast(variant: 'success', text: __(':name timed out of :session.', ['name' => $registration->user->name, 'session' => $session->title]));
+
+            return;
+        }
+
+        if (! $registration->isCheckedIn() || $registration->isCheckedOut()) {
+            Flux::toast(variant: 'warning', text: $registration->isCheckedOut()
+                ? __(':name is already timed out.', ['name' => $registration->user->name])
+                : __(':name has not timed in yet.', ['name' => $registration->user->name]));
+
+            return;
+        }
+
+        $registration->checkOut(Auth::user(), __('Manual time out.'));
+
+        // Close the open morning/afternoon scan entry too, so the next scan
+        // starts a fresh time in.
+        AttendanceEntry::query()
+            ->where('event_id', $this->event->id)
+            ->where('registration_id', $registration->id)
+            ->whereNull('timed_out_at')
+            ->update(['timed_out_at' => now(), 'timed_out_by' => Auth::id()]);
+
+        AuditLog::record(
+            'registration.checked_out',
+            "{$registration->user->name} was manually timed out of {$this->event->title}.",
+            $registration,
+            ['method' => 'manual'],
+        );
+
+        unset($this->registrations, $this->counts, $this->sessions, $this->requiredSessionIds);
+
+        Flux::toast(variant: 'success', text: __(':name is timed out.', ['name' => $registration->user->name]));
+    }
+
+    public function markAllTimedOut(): void
+    {
+        abort_unless($this->event->canManageAttendance(Auth::user()), 403);
+
+        $now = now();
+        $userId = Auth::id();
+        $session = $this->selectedSession();
+        $count = 0;
+
+        if ($this->event->hasSessions() && $session === null) {
+            Flux::toast(variant: 'danger', text: __('Choose a session before timing everyone out.'));
+
+            return;
+        }
+
+        $registrations = $this->event->registrations()
+            ->with(['sessionAttendance'])
+            ->whereIn('status', [RegistrationStatus::Registered, RegistrationStatus::CheckedIn])
+            ->get();
+
+        foreach ($registrations as $registration) {
+            if ($session !== null) {
+                $attendance = $registration->sessionAttendance->firstWhere('event_session_id', $session->id);
+
+                if (! $attendance || $attendance->checked_out_at !== null) {
+                    continue;
+                }
+
+                $attendance->update([
+                    'checked_out_at' => $now,
+                    'checked_out_by' => $userId,
+                ]);
+
+                $registration->forceFill([
+                    'checked_out_at' => $registration->checked_out_at ?? $now,
+                    'checked_out_by' => $registration->checked_out_by ?? $userId,
+                ])->save();
+
+                $count++;
+
+                continue;
+            }
+
+            if (! $registration->isCheckedIn() || $registration->isCheckedOut()) {
+                continue;
+            }
+
+            $registration->forceFill([
+                'checked_out_at' => $now,
+                'checked_out_by' => $userId,
+            ])->save();
+
+            AttendanceEntry::query()
+                ->where('event_id', $this->event->id)
+                ->where('registration_id', $registration->id)
+                ->whereNull('timed_out_at')
+                ->update(['timed_out_at' => $now, 'timed_out_by' => $userId]);
+
+            $count++;
+        }
+
+        if ($count > 0) {
+            AuditLog::record(
+                'registration.checked_out.bulk',
+                "{$count} attendee(s) were marked as timed out for {$this->event->title}.",
+                $this->event,
+                ['count' => $count, 'session_id' => $session?->id, 'method' => 'manual_bulk'],
+            );
+        }
+
+        unset($this->registrations, $this->counts, $this->sessions, $this->requiredSessionIds);
+
+        Flux::toast(
+            variant: $count > 0 ? 'success' : 'warning',
+            text: $count > 0
+                ? __(':count attendee(s) marked as timed out.', ['count' => $count])
+                : __('No checked-in attendees needed time out.'),
+        );
     }
 
     private function findRegistration(int $registrationId): Registration
@@ -799,7 +1044,7 @@ new #[Title('Attendees')] class extends Component {
                 {{ __('Insights') }}
             </flux:button>
 
-            <flux:button variant="ghost" icon="arrow-down-tray" :href="route('events.attendance.report', $event)">
+            <flux:button variant="ghost" icon="arrow-down-tray" :href="route('events.attendance.report', ['event' => $event, 'q' => $search ?: null, 'status' => $statusFilter ?: null, 'attendance' => $attendanceFilter ?: null])">
                 {{ __('Export CSV') }}
             </flux:button>
 
@@ -919,6 +1164,31 @@ new #[Title('Attendees')] class extends Component {
                         <flux:select.option :value="$value">{{ $label }}</flux:select.option>
                     @endforeach
                 </flux:select>
+
+                <flux:select wire:model.live="attendanceFilter" class="w-full sm:w-48">
+                    <flux:select.option value="">{{ __('All attendance') }}</flux:select.option>
+                    <flux:select.option value="timed_in">{{ __('Timed in only') }}</flux:select.option>
+                    <flux:select.option value="timed_out">{{ __('Timed out') }}</flux:select.option>
+                    <flux:select.option value="not_timed_in">{{ __('Not timed in') }}</flux:select.option>
+                </flux:select>
+
+                @if ($search !== '' || $statusFilter !== '' || $attendanceFilter !== '')
+                    <flux:button variant="ghost" wire:click="clearFilters">
+                        {{ __('Clear filters') }}
+                    </flux:button>
+                @endif
+
+                @if (($pendingTimeOut = $this->pendingTimeOutCount()) > 0)
+                    <flux:button
+                        variant="outline"
+                        icon="arrow-right-end-on-rectangle"
+                        wire:click="markAllTimedOut"
+                        wire:confirm="{{ __('Mark all checked-in attendees as timed out for the current event/session?') }}"
+                        class="w-full sm:w-auto"
+                    >
+                        {{ __('Time out all (:count)', ['count' => $pendingTimeOut]) }}
+                    </flux:button>
+                @endif
             </div>
 
             <flux:table>
@@ -928,7 +1198,15 @@ new #[Title('Attendees')] class extends Component {
                     @if ($this->sessions->isNotEmpty())
                         <flux:table.column>{{ __('Sessions') }}</flux:table.column>
                     @endif
-                    <flux:table.column>{{ __('Checked in') }}</flux:table.column>
+                    @if ($this->sessions->isNotEmpty())
+                        <flux:table.column>{{ __('Time in') }}</flux:table.column>
+                        <flux:table.column>{{ __('Time out') }}</flux:table.column>
+                    @else
+                        <flux:table.column>{{ __('Morning in') }}</flux:table.column>
+                        <flux:table.column>{{ __('Morning out') }}</flux:table.column>
+                        <flux:table.column>{{ __('Afternoon in') }}</flux:table.column>
+                        <flux:table.column>{{ __('Afternoon out') }}</flux:table.column>
+                    @endif
                     <flux:table.column />
                 </flux:table.columns>
 
@@ -942,6 +1220,18 @@ new #[Title('Attendees')] class extends Component {
                                 : array_diff($requiredIds, $attendedIds) === [];
                             $sessionOpen = $this->selectedSession !== null && $this->selectedSession->checkInIsOpen();
                             $attendedSelected = $this->selectedSession !== null && in_array($this->selectedSession->id, $attendedIds, true);
+                            $selectedAttendance = $this->selectedSession !== null
+                                ? $registration->sessionAttendance->firstWhere('event_session_id', $this->selectedSession->id)
+                                : null;
+                            $displayTimeIn = $selectedAttendance?->checked_in_at ?? $registration->checked_in_at;
+                            $displayTimeOut = $selectedAttendance?->checked_out_at ?? $registration->checked_out_at;
+                            $entries = $registration->attendanceEntries->keyBy('period');
+                            $hasOpenEntry = $entries->contains(fn ($entry): bool => $entry->timed_out_at === null)
+                                || ($entries->isEmpty() && $registration->isCheckedIn() && ! $registration->isCheckedOut());
+                            $canTimeOut = $this->selectedSession !== null
+                                ? ($selectedAttendance !== null && $selectedAttendance->checked_out_at === null)
+                                : $hasOpenEntry;
+                            $canTimeIn = ! $hasOpenEntry && $entries->count() < 2;
                         @endphp
 
                         <flux:table.row :key="$registration->id">
@@ -991,20 +1281,67 @@ new #[Title('Attendees')] class extends Component {
                                 </flux:table.cell>
                             @endif
 
-                            <flux:table.cell>
-                                @if ($registration->checked_in_at)
-                                    <div class="grid">
-                                        <span>{{ $registration->checked_in_at->format('M j, g:i A') }}</span>
-                                        <flux:text size="sm">{{ $registration->checkedInBy?->name ?? '—' }}</flux:text>
-                                    </div>
-                                @else
-                                    <flux:text size="sm">—</flux:text>
-                                @endif
-                            </flux:table.cell>
+                            @if ($this->sessions->isNotEmpty())
+                                <flux:table.cell>
+                                    @if ($displayTimeIn)
+                                        <div class="grid">
+                                            <span>{{ $displayTimeIn->format('M j, g:i A') }}</span>
+                                            <flux:text size="sm">{{ $selectedAttendance?->checkedInBy?->name ?? $registration->checkedInBy?->name ?? '—' }}</flux:text>
+                                        </div>
+                                    @else
+                                        <flux:text size="sm">—</flux:text>
+                                    @endif
+                                </flux:table.cell>
+
+                                <flux:table.cell>
+                                    @if ($displayTimeOut)
+                                        <div class="grid">
+                                            <span>{{ $displayTimeOut->format('M j, g:i A') }}</span>
+                                            <flux:text size="sm">{{ $selectedAttendance?->checkedOutBy?->name ?? $registration->checkedOutBy?->name ?? '—' }}</flux:text>
+                                        </div>
+                                    @else
+                                        <flux:text size="sm">—</flux:text>
+                                    @endif
+                                </flux:table.cell>
+                            @else
+                                @foreach (['morning', 'afternoon'] as $period)
+                                    @php($entry = $entries->get($period))
+
+                                    <flux:table.cell wire:key="{{ $registration->id }}-{{ $period }}-in">
+                                        <div class="flex items-center gap-1.5">
+                                            <flux:text size="sm">{{ $entry?->timed_in_at?->format('g:i A') ?? '—' }}</flux:text>
+
+                                            @if ($entry?->isEarly())
+                                                <flux:badge color="blue" size="sm">{{ __('Early') }}</flux:badge>
+                                            @elseif ($entry?->isLate())
+                                                <flux:badge color="amber" size="sm">{{ __('Late') }}</flux:badge>
+                                            @endif
+                                        </div>
+                                    </flux:table.cell>
+
+                                    <flux:table.cell wire:key="{{ $registration->id }}-{{ $period }}-out">
+                                        <div class="flex items-center gap-1.5">
+                                            <flux:text size="sm">{{ $entry?->timed_out_at?->format('g:i A') ?? '—' }}</flux:text>
+
+                                            @if ($entry?->isEarlyTimeOut())
+                                                <flux:badge color="blue" size="sm">{{ __('Early') }}</flux:badge>
+                                            @elseif ($entry?->isLateTimeOut())
+                                                <flux:badge color="amber" size="sm">{{ __('Late') }}</flux:badge>
+                                            @endif
+                                        </div>
+                                    </flux:table.cell>
+                                @endforeach
+                            @endif
 
                             <flux:table.cell class="text-end">
-                                @if ($registration->isPending())
-                                    <div class="flex justify-end gap-2">
+                                <div class="flex flex-wrap justify-end gap-2">
+                                    @if (auth()->user()?->isAdmin() && $registration->user->student)
+                                        <flux:button size="sm" variant="ghost" icon="clock" :href="route('admin.students.attendance', $registration->user->student)" wire:navigate>
+                                            {{ __('History') }}
+                                        </flux:button>
+                                    @endif
+
+                                    @if ($registration->isPending())
                                         <flux:button size="sm" variant="primary" wire:click="approve({{ $registration->id }})">
                                             {{ __('Approve') }}
                                         </flux:button>
@@ -1012,33 +1349,41 @@ new #[Title('Attendees')] class extends Component {
                                         <flux:button size="sm" variant="ghost" wire:click="openReject({{ $registration->id }})">
                                             {{ __('Reject') }}
                                         </flux:button>
-                                    </div>
-                                @elseif ($registration->isWaitlisted())
-                                    <flux:button size="sm" variant="primary" wire:click="promote({{ $registration->id }})">
-                                        {{ __('Promote') }}
-                                    </flux:button>
-                                @elseif ($this->sessions->isNotEmpty() && $this->selectedSession !== null && ! $attendedSelected)
-                                    <flux:button
-                                        size="sm"
-                                        :variant="$sessionOpen ? 'primary' : 'ghost'"
-                                        wire:click="manualCheckIn({{ $registration->id }})"
-                                    >
-                                        {{ $sessionOpen ? __('Check in') : __('Check in (override)') }}
-                                    </flux:button>
-                                @elseif ($completedSessions && $event->hasEnded())
-                                    <flux:button size="sm" variant="ghost" icon="arrow-down-tray" :href="route('certificates.download', $registration)">
-                                        {{ __('Certificate') }}
-                                    </flux:button>
-                                @elseif ($registration->status === RegistrationStatus::Registered)
-                                    <flux:button size="sm" wire:click="manualCheckIn({{ $registration->id }})">
-                                        {{ __('Check in') }}
-                                    </flux:button>
-                                @endif
+                                    @elseif ($registration->isWaitlisted())
+                                        <flux:button size="sm" variant="primary" wire:click="promote({{ $registration->id }})">
+                                            {{ __('Promote') }}
+                                        </flux:button>
+                                    @elseif ($this->sessions->isNotEmpty() && $this->selectedSession !== null && ! $attendedSelected)
+                                        <flux:button
+                                            size="sm"
+                                            :variant="$sessionOpen ? 'primary' : 'ghost'"
+                                            wire:click="manualCheckIn({{ $registration->id }})"
+                                        >
+                                            {{ $sessionOpen ? __('Check in') : __('Check in (override)') }}
+                                        </flux:button>
+                                    @elseif ($this->sessions->isNotEmpty() && $this->selectedSession !== null && $canTimeOut)
+                                        <flux:button size="sm" variant="primary" wire:click="manualTimeOut({{ $registration->id }})">
+                                            {{ __('Time out') }}
+                                        </flux:button>
+                                    @elseif ($completedSessions && $event->hasEnded())
+                                        <flux:button size="sm" variant="ghost" icon="arrow-down-tray" :href="route('certificates.download', $registration)">
+                                            {{ __('Certificate') }}
+                                        </flux:button>
+                                    @elseif ($this->sessions->isEmpty() && $canTimeOut)
+                                        <flux:button size="sm" variant="primary" wire:click="manualTimeOut({{ $registration->id }})">
+                                            {{ __('Time out') }}
+                                        </flux:button>
+                                    @elseif ($this->sessions->isEmpty() && $canTimeIn && $registration->isActive())
+                                        <flux:button size="sm" wire:click="manualCheckIn({{ $registration->id }})">
+                                            {{ __('Check in') }}
+                                        </flux:button>
+                                    @endif
+                                </div>
                             </flux:table.cell>
                         </flux:table.row>
                     @empty
                         <flux:table.row>
-                            <flux:table.cell colspan="{{ $this->sessions->isNotEmpty() ? 5 : 4 }}">
+                            <flux:table.cell colspan="{{ $this->sessions->isNotEmpty() ? 6 : 7 }}">
                                 <flux:text>{{ __('No attendees match this view yet.') }}</flux:text>
                             </flux:table.cell>
                         </flux:table.row>
@@ -1082,15 +1427,21 @@ new #[Title('Attendees')] class extends Component {
                         {{ $this->selectedSession->checkInOpensAt()->format('M j, g:i A') }} – {{ $this->selectedSession->checkInClosesAt()->format('M j, g:i A') }}
                     </flux:text>
                 @else
-                    <flux:text size="sm">
-                        {{ $event->checkInOpensAt()->format('M j, g:i A') }} – {{ $event->checkInClosesAt()->format('M j, g:i A') }}
-                    </flux:text>
+                    <div class="space-y-1">
+                        @foreach ($event->attendanceWindows() as $window)
+                            <flux:text size="sm" wire:key="window-{{ $window['period'] }}-{{ $window['type'] }}">
+                                {{ $window['label'] }}: {{ $window['opens']->format('M j, g:i A') }} – {{ $window['closes']->format('g:i A') }}
+                            </flux:text>
+                        @endforeach
+                    </div>
                 @endif
 
                 <flux:text size="sm">
-                    {{ __('The QR scanner accepts one check-in per ticket and reports duplicates.') }}
+                    {{ __('Scanner accepts student permanent QR or event ticket QR. First scan = Time In, second = Time Out. Duplicate same action is blocked.') }}
                 </flux:text>
             </div>
+
+            
         </aside>
     </div>
 
@@ -1100,9 +1451,9 @@ new #[Title('Attendees')] class extends Component {
                 <flux:heading size="lg">{{ __('Event attendance') }}</flux:heading>
                 <flux:subheading>
                     @if ($this->selectedSession !== null)
-                        {{ __('Students scan the QR code below to check in to :session. You can also scan attendee tickets.', ['session' => $this->selectedSession->title]) }}
+                        {{ __('Scan a student permanent QR or registration QR for time in/out in :session. Students can also self-scan the event QR below.', ['session' => $this->selectedSession->title]) }}
                     @else
-                        {{ __('Students scan the QR code below to check in. You can also scan attendee tickets.') }}
+                        {{ __('Scan a student permanent QR or registration QR for time in/out. Students can also self-scan the event QR below.') }}
                     @endif
                 </flux:subheading>
             </div>
@@ -1119,7 +1470,7 @@ new #[Title('Attendees')] class extends Component {
 
             <div class="flex items-center gap-3">
                 <div class="h-px flex-1 bg-zinc-200 dark:bg-zinc-700"></div>
-                <flux:text size="sm" class="text-zinc-500">{{ __('or scan the attendee ticket') }}</flux:text>
+                <flux:text size="sm" class="text-zinc-500">{{ __('or scan student permanent QR / attendee ticket') }}</flux:text>
                 <div class="h-px flex-1 bg-zinc-200 dark:bg-zinc-700"></div>
             </div>
 
@@ -1154,6 +1505,13 @@ new #[Title('Attendees')] class extends Component {
                         {{ __('Stop') }}
                     </flux:button>
                 </div>
+            </div>
+
+            <div class="flex flex-col gap-2 sm:flex-row" x-data="{ manual: '' }">
+                <input x-model="manual" type="text" placeholder="{{ __('Enter student no. / QR token') }}" class="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
+                <flux:button type="button" variant="primary" x-on:click="if (manual.trim()) { $wire.checkInByToken(manual.trim()); manual = ''; }">
+                    {{ __('Submit') }}
+                </flux:button>
             </div>
 
             <flux:callout variant="secondary" icon="information-circle">

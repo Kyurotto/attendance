@@ -1,23 +1,26 @@
 <?php
 
-use App\Enums\EventStatus;
 use App\Enums\EventRegistrationMode;
+use App\Enums\EventStatus;
 use App\Enums\UserRole;
 use App\Models\AuditLog;
 use App\Models\Event;
 use App\Models\User;
+use App\Notifications\EventUpdated;
 use Flux\Flux;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Event details')] class extends Component {
+new #[Title('Event details')] class extends Component
+{
     public ?Event $event = null;
 
     public ?int $organizer_id = null;
@@ -33,6 +36,22 @@ new #[Title('Event details')] class extends Component {
     public string $ends_at = '';
 
     public string $registration_deadline = '';
+
+    public string $morning_time_in_opens = '07:00';
+
+    public string $morning_time_in_closes = '08:30';
+
+    public string $morning_time_out_opens = '11:00';
+
+    public string $morning_time_out_closes = '12:00';
+
+    public string $afternoon_time_in_opens = '13:00';
+
+    public string $afternoon_time_in_closes = '14:00';
+
+    public string $afternoon_time_out_opens = '16:00';
+
+    public string $afternoon_time_out_closes = '17:00';
 
     public ?int $max_participants = null;
 
@@ -63,6 +82,10 @@ new #[Title('Event details')] class extends Component {
         $this->ends_at = $event->ends_at?->format('Y-m-d\TH:i') ?? '';
         $this->registration_deadline = $event->registration_deadline?->format('Y-m-d\TH:i') ?? '';
         $this->max_participants = $event->max_participants;
+
+        foreach ($this->attendanceWindowFields() as $field) {
+            $this->{$field} = (string) ($event->{$field} ?? $this->{$field});
+        }
         $this->registration_mode = $event->registrationMode()->value;
         $this->officer_ids = $event->officers()->pluck('users.id')->all();
     }
@@ -70,6 +93,25 @@ new #[Title('Event details')] class extends Component {
     public function isEditing(): bool
     {
         return $this->event !== null && $this->event->exists;
+    }
+
+    /**
+     * The event columns that hold the time in and time out windows.
+     *
+     * @return array<int, string>
+     */
+    private function attendanceWindowFields(): array
+    {
+        return [
+            'morning_time_in_opens',
+            'morning_time_in_closes',
+            'morning_time_out_opens',
+            'morning_time_out_closes',
+            'afternoon_time_in_opens',
+            'afternoon_time_in_closes',
+            'afternoon_time_out_opens',
+            'afternoon_time_out_closes',
+        ];
     }
 
     /**
@@ -114,6 +156,14 @@ new #[Title('Event details')] class extends Component {
             'starts_at' => ['required', 'date'],
             'ends_at' => ['nullable', 'date', 'after_or_equal:starts_at'],
             'registration_deadline' => ['nullable', 'date', 'before_or_equal:starts_at'],
+            'morning_time_in_opens' => ['required', 'date_format:H:i'],
+            'morning_time_in_closes' => ['required', 'date_format:H:i', 'after:morning_time_in_opens'],
+            'morning_time_out_opens' => ['required', 'date_format:H:i'],
+            'morning_time_out_closes' => ['required', 'date_format:H:i', 'after:morning_time_out_opens'],
+            'afternoon_time_in_opens' => ['required', 'date_format:H:i'],
+            'afternoon_time_in_closes' => ['required', 'date_format:H:i', 'after:afternoon_time_in_opens'],
+            'afternoon_time_out_opens' => ['required', 'date_format:H:i'],
+            'afternoon_time_out_closes' => ['required', 'date_format:H:i', 'after:afternoon_time_out_opens'],
             'max_participants' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'registration_mode' => ['required', Rule::enum(EventRegistrationMode::class)],
             'organizer_id' => [
@@ -144,9 +194,20 @@ new #[Title('Event details')] class extends Component {
 
         $validated = $this->validate();
 
-        $status = $submit ? EventStatus::Pending : EventStatus::Draft;
+        // Determine the new status:
+        // - If submitting for approval: Pending
+        // - If already Published and just saving edits: stays Published
+        // - Otherwise: Draft
+        $isEditingPublished = $this->event !== null && $this->event->status === EventStatus::Published;
+        $status = $submit
+            ? EventStatus::Pending
+            : ($isEditingPublished ? EventStatus::Published : EventStatus::Draft);
 
-        DB::transaction(function () use ($validated, $submit, $status): void {
+        // Check if this is an update to an already-published event that stays published
+        $wasPublished = $isEditingPublished;
+        $staysPublished = ! $submit && $status === EventStatus::Published;
+
+        DB::transaction(function () use ($validated, $submit, $status, $wasPublished, $staysPublished): void {
             $attributes = [
                 'organizer_id' => $validated['organizer_id'],
                 'title' => $validated['title'],
@@ -158,6 +219,14 @@ new #[Title('Event details')] class extends Component {
                     ? Carbon::parse($validated['registration_deadline'])
                     : null,
                 'max_participants' => $validated['max_participants'] ?? null,
+                'morning_time_in_opens' => $validated['morning_time_in_opens'],
+                'morning_time_in_closes' => $validated['morning_time_in_closes'],
+                'morning_time_out_opens' => $validated['morning_time_out_opens'],
+                'morning_time_out_closes' => $validated['morning_time_out_closes'],
+                'afternoon_time_in_opens' => $validated['afternoon_time_in_opens'],
+                'afternoon_time_in_closes' => $validated['afternoon_time_in_closes'],
+                'afternoon_time_out_opens' => $validated['afternoon_time_out_opens'],
+                'afternoon_time_out_closes' => $validated['afternoon_time_out_closes'],
                 'status' => $status,
                 'submitted_at' => $submit ? Carbon::now() : null,
             ];
@@ -199,6 +268,18 @@ new #[Title('Event details')] class extends Component {
                     : "Saved event {$event->title}.",
                 $event,
             );
+
+            // Notify students if a published event was updated and stays published
+            if ($wasPublished && $staysPublished && $event->status === EventStatus::Published) {
+                $students = User::query()
+                    ->where('role', UserRole::Student)
+                    ->where('is_active', true)
+                    ->get();
+
+                if ($students->isNotEmpty()) {
+                    Notification::send($students, new EventUpdated($event));
+                }
+            }
         });
 
         Flux::toast(
@@ -306,6 +387,24 @@ new #[Title('Event details')] class extends Component {
                     type="datetime-local"
                     :description="__('Must be on or before the start time.')"
                 />
+            </div>
+        </div>
+
+        <div class="rounded-xl border border-zinc-200 p-6 dark:border-zinc-700">
+            <flux:heading level="2">{{ __('Attendance windows') }}</flux:heading>
+            <flux:subheading>
+                {{ __('Students time in and out by scanning the event QR. A time in after its window is recorded as late while the event runs. Time out only works inside its window. Students have no time out button.') }}
+            </flux:subheading>
+
+            <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <flux:input wire:model="morning_time_in_opens" :label="__('Morning time in opens')" type="time" required />
+                <flux:input wire:model="morning_time_in_closes" :label="__('Morning time in closes')" type="time" required />
+                <flux:input wire:model="morning_time_out_opens" :label="__('Morning time out opens')" type="time" required />
+                <flux:input wire:model="morning_time_out_closes" :label="__('Morning time out closes')" type="time" required />
+                <flux:input wire:model="afternoon_time_in_opens" :label="__('Afternoon time in opens')" type="time" required />
+                <flux:input wire:model="afternoon_time_in_closes" :label="__('Afternoon time in closes')" type="time" required />
+                <flux:input wire:model="afternoon_time_out_opens" :label="__('Afternoon time out opens')" type="time" required />
+                <flux:input wire:model="afternoon_time_out_closes" :label="__('Afternoon time out closes')" type="time" required />
             </div>
         </div>
 

@@ -1,11 +1,14 @@
 <?php
 
 use App\Enums\RegistrationStatus;
+use App\Models\AttendanceEntry;
 use App\Models\AuditLog;
 use App\Models\Event;
 use App\Models\EventSession;
 use App\Models\Registration;
 use App\Support\SessionCheckIn;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -19,7 +22,7 @@ new #[Title('Event check-in')] class extends Component {
     public ?EventSession $session = null;
 
     /**
-     * One of: success, already, error.
+     * One of: success, timed_out, already, error.
      */
     public string $status = 'success';
 
@@ -58,6 +61,16 @@ new #[Title('Event check-in')] class extends Component {
                 return;
             }
 
+            // A walk-in has no time in yet, so the scan must land in a time in
+            // window or in the late time in allowance.
+            if ($this->session === null
+                && $event->openAttendanceWindow(type: 'in') === null
+                && $this->lateTimeInWindow() === null) {
+                $this->deny($this->eventWindowMessage('in'));
+
+                return;
+            }
+
             $registration = $event->registrations()->create([
                 'user_id' => $user->id,
                 'status' => RegistrationStatus::Registered,
@@ -83,9 +96,36 @@ new #[Title('Event check-in')] class extends Component {
             ->first();
 
         if ($attendance !== null) {
-            $this->already(__('You were already checked in to :session at :time.', [
+            // Second scan of the same session QR is the time out.
+            if ($attendance->isCheckedOut()) {
+                $this->already(__('You already timed out of :session at :time.', [
+                    'session' => $this->session->title,
+                    'time' => $attendance->checked_out_at?->format('g:i A'),
+                ]));
+
+                return;
+            }
+
+            $attendance->update([
+                'checked_out_at' => now(),
+                'checked_out_by' => Auth::user()->id,
+            ]);
+
+            $registration->forceFill([
+                'checked_out_at' => $registration->checked_out_at ?? now(),
+                'checked_out_by' => $registration->checked_out_by ?? Auth::user()->id,
+            ])->save();
+
+            AuditLog::record(
+                'registration.checked_out',
+                "{$registration->user->name} timed out of {$this->session->title} via the session QR code.",
+                $registration,
+                ['method' => 'qr', 'self' => true, 'session_id' => $this->session->id, 'session' => $this->session->title],
+            );
+
+            $this->timedOut(__('You timed out of :session at :time.', [
                 'session' => $this->session->title,
-                'time' => $attendance->checked_in_at?->format('g:i A'),
+                'time' => $attendance->checked_out_at->format('g:i A'),
             ]));
 
             return;
@@ -93,9 +133,7 @@ new #[Title('Event check-in')] class extends Component {
 
         // Walk-ins skip the window: door staff register them on the spot.
         if (! $walkIn && ! $this->session->checkInIsOpen()) {
-            $this->deny(__('Check-in is closed for :session. Ask the officer to check you in.', [
-                'session' => $this->session->title,
-            ]));
+            $this->deny($this->closedMessage($this->session->checkInOpensAt(), $this->session->checkInClosesAt(), $this->session->title));
 
             return;
         }
@@ -121,23 +159,149 @@ new #[Title('Event check-in')] class extends Component {
         $this->confirm(__('You are checked in to :session.', ['session' => $this->session->title]));
     }
 
+    /**
+     * Each scan is a time in or a time out, and the clock decides which one.
+     *
+     * - No open entry and a time in window is open: record the time in.
+     * - An open entry and a time out window is open: record the time out.
+     * - Anything else is refused, so a scan cannot pass the window limits.
+     */
     private function checkInToEvent(Registration $registration, bool $walkIn): void
     {
-        if ($registration->isCheckedIn()) {
-            $this->already(__('You were already checked in at :time.', [
-                'time' => $registration->checked_in_at?->format('g:i A'),
+        $openEntry = $registration->attendanceEntries()
+            ->where('event_id', $this->event->id)
+            ->whereNull('timed_out_at')
+            ->latest('timed_in_at')
+            ->first();
+
+        if ($openEntry !== null) {
+            $window = $this->event->openAttendanceWindow(type: 'out');
+
+            if ($window === null) {
+                $this->deny($this->eventWindowMessage('out'));
+
+                return;
+            }
+
+            $now = now();
+
+            $openEntry->update([
+                'timed_out_at' => $now,
+                'timed_out_by' => Auth::id(),
+            ]);
+
+            $registration->forceFill([
+                'checked_out_at' => $now,
+                'checked_out_by' => Auth::id(),
+            ])->save();
+
+            AuditLog::record(
+                'registration.checked_out',
+                "{$registration->user->name} timed out of {$this->event->title} via the event QR code.",
+                $registration,
+                ['method' => 'qr', 'self' => true, 'period' => $window['period']],
+            );
+
+            $this->timedOut(__('You timed out at :time.', [
+                'time' => $now->format('g:i A'),
             ]));
 
             return;
         }
 
-        if (! $walkIn && ! $this->event->checkInIsOpen()) {
-            $this->deny(__('Check-in is closed right now. Ask the officer to check you in.'));
+        $window = $this->event->openAttendanceWindow(type: 'in');
+        $isLate = false;
+
+        if ($window === null) {
+            // A student who misses the time in window may still time in while
+            // the event is running, and the record is marked late.
+            $legacyOpen = $registration->isCheckedIn()
+                && ! $registration->isCheckedOut()
+                && ! $registration->attendanceEntries()->exists();
+
+            $window = $legacyOpen
+                ? $this->event->openAttendanceWindow()
+                : $this->lateTimeInWindow();
+
+            $isLate = $window !== null && $window['type'] === 'in';
+
+            // Fall back to an open time out window so the duplicate checks
+            // below can still explain what happened.
+            $window ??= $this->event->openAttendanceWindow();
+        }
+
+        if ($window === null) {
+            $this->deny($this->eventWindowMessage('in'));
 
             return;
         }
 
-        $registration->checkIn(Auth::user(), 'qr', $walkIn ? __('Self check-in (walk-in).') : null);
+        $existing = $registration->attendanceEntries()
+            ->where('event_id', $this->event->id)
+            ->where('period', $window['period'])
+            ->first();
+
+        if ($existing?->isTimedOut()) {
+            $this->already(__('You already timed in and out for the :period. Ask the officer if you need to fix this.', [
+                'period' => $existing->periodLabel(),
+            ]));
+
+            return;
+        }
+
+        if ($window['type'] !== 'in') {
+            // Older attendance has no morning/afternoon entry. Close it here so
+            // a checked-in student can still time out.
+            if ($registration->isCheckedIn() && ! $registration->isCheckedOut()) {
+                $now = now();
+
+                $registration->forceFill([
+                    'checked_out_at' => $now,
+                    'checked_out_by' => Auth::id(),
+                ])->save();
+
+                AuditLog::record(
+                    'registration.checked_out',
+                    "{$registration->user->name} timed out of {$this->event->title} via the event QR code.",
+                    $registration,
+                    ['method' => 'qr', 'self' => true, 'period' => $window['period']],
+                );
+
+                $this->timedOut(__('You timed out at :time.', [
+                    'time' => $now->format('g:i A'),
+                ]));
+
+                return;
+            }
+
+            // The clock is inside a time out window, but this student never timed in.
+            $this->deny(__('Time out is open now. You have no time in for the :period. Ask the officer to check you in.', [
+                'period' => $window['period'] === 'afternoon' ? __('afternoon') : __('morning'),
+            ]));
+
+            return;
+        }
+
+        $now = now();
+
+        AttendanceEntry::query()->create([
+            'event_id' => $this->event->id,
+            'registration_id' => $registration->id,
+            'period' => $window['period'],
+            'timed_in_at' => $now,
+            'timed_in_by' => Auth::id(),
+            'method' => 'qr',
+        ]);
+
+        $registration->forceFill([
+            'status' => RegistrationStatus::CheckedIn,
+            'checked_in_at' => $registration->checked_in_at ?? $now,
+            'checked_in_by' => $registration->checked_in_by ?? Auth::id(),
+            'check_in_method' => 'qr',
+            'checked_out_at' => null,
+            'checked_out_by' => null,
+            'notes' => $walkIn ? __('Self check-in (walk-in).') : $registration->notes,
+        ])->save();
 
         if ($walkIn) {
             $this->recordWalkIn($registration);
@@ -146,11 +310,19 @@ new #[Title('Event check-in')] class extends Component {
                 'registration.checked_in',
                 "{$registration->user->name} checked in to {$this->event->title} via the event QR code.",
                 $registration,
-                ['method' => 'qr', 'self' => true],
+                ['method' => 'qr', 'self' => true, 'period' => $window['period'], 'late' => $isLate],
             );
         }
 
-        $this->confirm(__('You are checked in.'));
+        $this->confirm($isLate
+            ? __('You timed in late for the :period at :time.', [
+                'period' => $window['period'] === 'afternoon' ? __('afternoon') : __('morning'),
+                'time' => $now->format('g:i A'),
+            ])
+            : __('You timed in for the :period at :time.', [
+                'period' => $window['period'] === 'afternoon' ? __('afternoon') : __('morning'),
+                'time' => $now->format('g:i A'),
+            ]));
     }
 
     private function recordWalkIn(Registration $registration): void
@@ -168,9 +340,88 @@ new #[Title('Event check-in')] class extends Component {
         );
     }
 
+    /**
+     * The time in window for the current half of the day once it has closed.
+     *
+     * @return array{period: string, type: string, label: string, opens: CarbonInterface, closes: CarbonInterface}|null
+     */
+    private function lateTimeInWindow(): ?array
+    {
+        if ($this->event->hasEnded()) {
+            return null;
+        }
+
+        $now = now();
+        $period = $now->hour < 12 ? 'morning' : 'afternoon';
+
+        foreach ($this->event->attendanceWindows('in') as $window) {
+            if ($window['period'] === $period && $now->greaterThan($window['closes'])) {
+                return $window;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Tell the student when the door is actually open, so an early or late
+     * scan does not stall the queue.
+     */
+    private function closedMessage(CarbonInterface $opensAt, CarbonInterface $closesAt, ?string $subject = null): string
+    {
+        $subject ??= $this->event->title;
+        $format = 'M j, Y g:i A';
+
+        return Carbon::now()->lessThan($opensAt)
+            ? __('Check-in for :subject opens :time. Ask the officer to check you in.', [
+                'subject' => $subject,
+                'time' => $opensAt->format($format),
+            ])
+            : __('Check-in for :subject closed :time. Ask the officer to check you in.', [
+                'subject' => $subject,
+                'time' => $closesAt->format($format),
+            ]);
+    }
+
+    /**
+     * Tell the student when the next time in or time out window opens, or
+     * when the last one closed.
+     */
+    private function eventWindowMessage(string $type): string
+    {
+        $label = $type === 'in' ? __('Time in') : __('Time out');
+        $upcoming = $this->event->nextAttendanceWindow($type);
+
+        if ($upcoming !== null) {
+            return __(':label for :event opens :time. Ask the officer to check you in.', [
+                'label' => $label,
+                'event' => $this->event->title,
+                'time' => $upcoming['opens']->format('M j, g:i A'),
+            ]);
+        }
+
+        $windows = $this->event->attendanceWindows();
+        $last = end($windows);
+
+        if ($last === false) {
+            return __('Attendance is closed. Ask the officer to check you in.');
+        }
+
+        return __('Attendance for :event closed :time. Ask the officer to check you in.', [
+            'event' => $this->event->title,
+            'time' => $last['closes']->format('M j, g:i A'),
+        ]);
+    }
+
     private function confirm(string $message): void
     {
         $this->status = 'success';
+        $this->message = $message;
+    }
+
+    private function timedOut(string $message): void
+    {
+        $this->status = 'timed_out';
         $this->message = $message;
     }
 
@@ -204,10 +455,16 @@ new #[Title('Event check-in')] class extends Component {
             <flux:callout variant="success" icon="check-circle">
                 <flux:callout.heading>{{ __('Attendance recorded') }}</flux:callout.heading>
                 <flux:callout.text>{{ $message }}</flux:callout.text>
+                <flux:callout.text>{{ __('Scan the event QR again inside a time out window to time out — no need to fall in line.') }}</flux:callout.text>
+            </flux:callout>
+        @elseif ($status === 'timed_out')
+            <flux:callout variant="success" icon="arrow-right-start-on-rectangle">
+                <flux:callout.heading>{{ __('Time out recorded') }}</flux:callout.heading>
+                <flux:callout.text>{{ $message }}</flux:callout.text>
             </flux:callout>
         @elseif ($status === 'already')
             <flux:callout variant="warning" icon="information-circle">
-                <flux:callout.heading>{{ __('Already checked in') }}</flux:callout.heading>
+                <flux:callout.heading>{{ __('Already timed out') }}</flux:callout.heading>
                 <flux:callout.text>{{ $message }}</flux:callout.text>
             </flux:callout>
         @else
@@ -264,13 +521,19 @@ new #[Title('Event check-in')] class extends Component {
 
             <div>
                 <flux:text size="sm">{{ __('Check-in window') }}</flux:text>
-                <flux:text>
-                    @if ($session !== null)
+                @if ($session !== null)
+                    <flux:text>
                         {{ $session->checkInOpensAt()->format('g:i A') }} – {{ $session->checkInClosesAt()->format('g:i A') }}
-                    @else
-                        {{ $event->checkInOpensAt()->format('g:i A') }} – {{ $event->checkInClosesAt()->format('g:i A') }}
-                    @endif
-                </flux:text>
+                    </flux:text>
+                @else
+                    <div class="space-y-1">
+                        @foreach ($event->attendanceWindows() as $window)
+                            <flux:text wire:key="window-{{ $window['period'] }}-{{ $window['type'] }}">
+                                {{ $window['label'] }}: {{ $window['opens']->format('g:i A') }} – {{ $window['closes']->format('g:i A') }}
+                            </flux:text>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         </div>
 

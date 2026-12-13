@@ -55,7 +55,7 @@ class SessionCheckInTest extends TestCase
         $this->assertSame($session->id, $log->meta['session_id'] ?? null);
     }
 
-    public function test_scanning_the_same_session_twice_warns_without_duplicating_attendance(): void
+    public function test_scanning_the_same_session_twice_times_out_then_warns_on_duplicate(): void
     {
         $event = $this->liveEvent();
         $officer = $this->assignOfficer($event);
@@ -66,10 +66,14 @@ class SessionCheckInTest extends TestCase
 
         Livewire::test('pages::events.attendees', ['event' => $event])
             ->call('checkInByToken', $registration->qrUrl())
+            ->assertSet('scanVariant', 'success')
+            ->call('checkInByToken', $registration->qrUrl())
+            ->assertSet('scanVariant', 'success')
             ->call('checkInByToken', $registration->qrUrl())
             ->assertSet('scanVariant', 'warning');
 
         $this->assertSame(1, $registration->sessionAttendance()->count());
+        $this->assertNotNull($registration->sessionAttendance()->first()->checked_out_at);
     }
 
     public function test_an_attendee_can_be_checked_into_a_second_session(): void

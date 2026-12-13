@@ -17,8 +17,32 @@ class AttendanceReportController extends Controller
     {
         abort_unless($event->canManageAttendance(Auth::user()), 403);
 
+        $search = trim((string) $request->query('q', ''));
+        $status = (string) $request->query('status', '');
+        $attendance = (string) $request->query('attendance', '');
+
+        $registrations = $event->registrations()
+            ->with(['user.student.department', 'checkedInBy', 'checkedOutBy'])
+            ->when($search !== '', function ($query) use ($search): void {
+                $term = '%'.$search.'%';
+
+                $query->where(function ($query) use ($term): void {
+                    $query->whereHas('user', function ($query) use ($term): void {
+                        $query->where('name', 'like', $term)
+                            ->orWhere('email', 'like', $term)
+                            ->orWhereHas('student', fn ($student) => $student->where('student_no', 'like', $term));
+                    });
+                });
+            })
+            ->when($status !== '', fn ($query) => $query->where('status', $status))
+            ->when($attendance === 'timed_in', fn ($query) => $query->whereNotNull('checked_in_at')->whereNull('checked_out_at'))
+            ->when($attendance === 'timed_out', fn ($query) => $query->whereNotNull('checked_out_at'))
+            ->when($attendance === 'not_timed_in', fn ($query) => $query->whereNull('checked_in_at'))
+            ->orderBy('id')
+            ->get();
+
         if ($request->query('format') === 'pdf') {
-            $binary = $pdf->render($event);
+            $binary = $pdf->render($event, $registrations);
 
             return response()->streamDownload(function () use ($binary): void {
                 echo $binary;
@@ -26,11 +50,6 @@ class AttendanceReportController extends Controller
                 'Content-Type' => 'application/pdf',
             ]);
         }
-
-        $registrations = $event->registrations()
-            ->with(['user.student.department', 'checkedInBy'])
-            ->orderBy('id')
-            ->get();
 
         $filename = 'attendance-'.$event->slug.'-'.now()->format('Y-m-d').'.csv';
 
@@ -51,6 +70,8 @@ class AttendanceReportController extends Controller
                 'Registered at',
                 'Checked in at',
                 'Checked in by',
+                'Checked out at',
+                'Checked out by',
                 'Check-in method',
             ]);
 
@@ -67,6 +88,8 @@ class AttendanceReportController extends Controller
                     $registration->registered_at->toDateTimeString(),
                     $registration->checked_in_at?->toDateTimeString(),
                     $registration->checkedInBy?->name,
+                    $registration->checked_out_at?->toDateTimeString(),
+                    $registration->checkedOutBy?->name,
                     $registration->check_in_method,
                 ]);
             }
