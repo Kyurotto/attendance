@@ -344,6 +344,37 @@ class SelfCheckInTest extends TestCase
         $this->assertNull($registration->refresh()->checked_out_at);
     }
 
+    public function test_scan_between_morning_out_and_afternoon_in_does_not_use_late_window(): void
+    {
+        // Morning in: 07:00-08:30, Morning out: 11:00-12:00, Afternoon in: 13:00-14:00
+        Carbon::setTestNow('2026-12-14 07:30:00');
+
+        $event = $this->liveEvent();
+        $student = User::factory()->student()->create();
+        $registration = Registration::factory()->create([
+            'event_id' => $event->id,
+            'user_id' => $student->id,
+        ]);
+
+        // Morning time in
+        $this->actingAs($student)->get($this->checkInUrl($event))->assertOk();
+
+        // Morning time out (in morning out window)
+        Carbon::setTestNow('2026-12-14 11:30:00');
+        $this->actingAs($student)->get($this->checkInUrl($event))->assertOk();
+
+        // Now scan at 12:30 - BETWEEN morning out (closes 12:00) and afternoon in (opens 13:00)
+        // No time-in window open, no time-out window open
+        // Should NOT use late morning window since morning is already completed
+        // Should show appropriate message about next time-in window (afternoon at 1:00 PM)
+        Carbon::setTestNow('2026-12-14 12:30:00');
+        $response = $this->actingAs($student)->get($this->checkInUrl($event));
+
+        $response->assertOk();
+        $response->assertSee('Time in for'); // Should tell them next window opens at 1:00 PM
+        $response->assertDontSee('already timed in and out for the morning');
+    }
+
     public function test_the_event_form_sets_the_attendance_windows_on_create_and_edit(): void
     {
         $organizer = User::factory()->organizer()->create();
