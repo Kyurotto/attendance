@@ -414,15 +414,9 @@ new #[Title('Event details')] class extends Component
         <div class="rounded-xl border border-zinc-200 p-6 dark:border-zinc-700">
             <flux:heading level="2">{{ __('Schedule') }}</flux:heading>
 
-            <div class="mt-4 grid gap-4 sm:grid-cols-3">
+            <div class="mt-4 grid gap-4 sm:grid-cols-2">
                 <flux:input wire:model="starts_at" :label="__('Starts at')" type="datetime-local" required />
                 <flux:input wire:model="ends_at" :label="__('Ends at')" type="datetime-local" />
-                <flux:input
-                    wire:model="registration_deadline"
-                    :label="__('Registration deadline')"
-                    type="datetime-local"
-                    :description="__('Must be on or before the start time.')"
-                />
             </div>
         </div>
 

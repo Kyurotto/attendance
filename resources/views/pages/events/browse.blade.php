@@ -2,7 +2,6 @@
 
 use App\Models\Event;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -31,10 +30,7 @@ new #[Title('Browse events')] class extends Component {
                         ->orWhere('description', 'like', $term);
                 });
             })
-            ->with([
-                'organizer',
-                'registrations' => fn ($query) => $query->where('user_id', Auth::id()),
-            ])
+            ->with('organizer')
             ->withCount(['registrations as registered_count' => fn ($query) => $query->active()])
             ->orderBy('starts_at')
             ->get();
@@ -58,8 +54,6 @@ new #[Title('Browse events')] class extends Component {
 
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         @forelse ($this->events as $event)
-            @php($registration = $event->registrations->first())
-
             <div class="flex flex-col justify-between gap-4 rounded-xl border border-zinc-200 p-5 dark:border-zinc-700">
                 <div class="space-y-3">
                     <div class="flex items-start justify-between gap-3">
@@ -68,11 +62,7 @@ new #[Title('Browse events')] class extends Component {
                             <flux:text size="sm">{{ $event->organizer->name }}</flux:text>
                         </div>
 
-                        @if ($registration)
-                            <flux:badge :color="$registration->status->color()" size="sm">
-                                {{ $registration->status->label() }}
-                            </flux:badge>
-                        @elseif ($event->max_participants !== null && $event->registered_count >= $event->max_participants)
+                        @if ($event->max_participants !== null && $event->registered_count >= $event->max_participants)
                             <flux:badge color="amber" size="sm">{{ __('Full') }}</flux:badge>
                         @endif
                     </div>

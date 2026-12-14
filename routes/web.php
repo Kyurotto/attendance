@@ -20,6 +20,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::livewire('dashboard', 'pages::dashboard')->name('dashboard');
 
     Route::livewire('events/browse', 'pages::events.browse')->name('events.browse');
+    Route::livewire('events/scan/{event}', 'pages::events.scan')->name('events.scan');
     Route::livewire('events/calendar', 'pages::events.calendar')->name('events.calendar');
     Route::get('events/calendar/feed.ics', [CalendarExportController::class, 'all'])->name('events.calendar.feed');
     Route::get('events/{event}/calendar.ics', [CalendarExportController::class, 'event'])->name('events.calendar.event');
