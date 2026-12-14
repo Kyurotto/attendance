@@ -15,6 +15,8 @@ use Illuminate\Support\Carbon;
  * @property int $registration_id
  * @property Carbon $checked_in_at
  * @property int|null $checked_in_by
+ * @property Carbon|null $checked_out_at
+ * @property int|null $checked_out_by
  * @property string|null $check_in_method
  * @property string|null $notes
  * @property Carbon|null $created_at
@@ -27,6 +29,8 @@ use Illuminate\Support\Carbon;
     'registration_id',
     'checked_in_at',
     'checked_in_by',
+    'checked_out_at',
+    'checked_out_by',
     'check_in_method',
     'notes',
 ])]
@@ -42,6 +46,7 @@ class SessionAttendance extends Model
     {
         return [
             'checked_in_at' => 'datetime',
+            'checked_out_at' => 'datetime',
         ];
     }
 
@@ -67,5 +72,18 @@ class SessionAttendance extends Model
     public function checkedInBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'checked_in_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function checkedOutBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'checked_out_by');
+    }
+
+    public function isCheckedOut(): bool
+    {
+        return $this->checked_out_at !== null;
     }
 }

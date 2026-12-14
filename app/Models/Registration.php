@@ -23,6 +23,8 @@ use Illuminate\Support\Str;
  * @property Carbon $registered_at
  * @property Carbon|null $checked_in_at
  * @property int|null $checked_in_by
+ * @property Carbon|null $checked_out_at
+ * @property int|null $checked_out_by
  * @property string|null $check_in_method
  * @property Carbon|null $reminder_sent_at
  * @property string|null $notes
@@ -40,6 +42,8 @@ use Illuminate\Support\Str;
     'registered_at',
     'checked_in_at',
     'checked_in_by',
+    'checked_out_at',
+    'checked_out_by',
     'check_in_method',
     'reminder_sent_at',
     'notes',
@@ -58,6 +62,7 @@ class Registration extends Model
             'status' => RegistrationStatus::class,
             'registered_at' => 'datetime',
             'checked_in_at' => 'datetime',
+            'checked_out_at' => 'datetime',
             'reminder_sent_at' => 'datetime',
         ];
     }
@@ -107,6 +112,14 @@ class Registration extends Model
     }
 
     /**
+     * @return BelongsTo<User, $this>
+     */
+    public function checkedOutBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'checked_out_by');
+    }
+
+    /**
      * @return HasOne<Certificate, $this>
      */
     public function certificate(): HasOne
@@ -149,6 +162,16 @@ class Registration extends Model
     public function sessionAttendance(): HasMany
     {
         return $this->hasMany(SessionAttendance::class);
+    }
+
+    /**
+     * The morning and afternoon time in / time out cycles for this registration.
+     *
+     * @return HasMany<AttendanceEntry, $this>
+     */
+    public function attendanceEntries(): HasMany
+    {
+        return $this->hasMany(AttendanceEntry::class);
     }
 
     /**
@@ -231,6 +254,29 @@ class Registration extends Model
             'checked_in_at' => Carbon::now(),
             'checked_in_by' => $officer->id,
             'check_in_method' => $method,
+            'notes' => $notes ?? $this->notes,
+        ])->save();
+
+        return true;
+    }
+
+    public function isCheckedOut(): bool
+    {
+        return $this->checked_out_at !== null;
+    }
+
+    /**
+     * Mark the registration as checked out (time out).
+     */
+    public function checkOut(User $officer, ?string $notes = null): bool
+    {
+        if (! $this->isCheckedIn() || $this->isCheckedOut()) {
+            return false;
+        }
+
+        $this->forceFill([
+            'checked_out_at' => Carbon::now(),
+            'checked_out_by' => $officer->id,
             'notes' => $notes ?? $this->notes,
         ])->save();
 

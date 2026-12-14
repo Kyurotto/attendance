@@ -2,6 +2,7 @@
     x-data="{ open: $wire.entangle('showPanel') }"
     @click.outside="open = false"
     @keydown.escape.window="open = false"
+    wire:poll.30s
     class="relative"
 >
     {{-- Trigger Button --}}

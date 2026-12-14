@@ -1,13 +1,17 @@
 <?php
 
 use App\Enums\EventStatus;
+use App\Enums\UserRole;
 use App\Models\AuditLog;
 use App\Models\Event;
+use App\Models\User;
+use App\Notifications\EventApproved;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -64,9 +68,25 @@ new #[Title('Event approval')] class extends Component {
 
         AuditLog::record('event.approved', "Approved event {$event->title}.", $event);
 
+        // Notify all students about the newly published event
+        $students = User::query()
+            ->where('role', UserRole::Student)
+            ->where('is_active', true)
+            ->get();
+
+        if ($students->isNotEmpty()) {
+            $notification = new EventApproved($event);
+
+            $students->chunk(500)->each(
+                fn ($chunk) => Notification::sendNow($chunk, $notification, ['database'])
+            );
+
+            Notification::send($students, $notification);
+        }
+
         unset($this->pendingEvents, $this->events);
 
-        Flux::toast(variant: 'success', text: __('Event approved and published.'));
+        Flux::toast(variant: 'success', text: __('Event approved, published, and students notified.'));
     }
 
     public function openReject(int $eventId): void

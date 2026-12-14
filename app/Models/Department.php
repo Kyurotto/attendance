@@ -6,20 +6,22 @@ use Database\Factories\DepartmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property int $id
+ * @property int|null $division_id
  * @property string $code
  * @property string $name
  */
-#[Fillable(['code', 'name'])]
+#[Fillable(['division_id', 'code', 'name'])]
 class Department extends Model
 {
     /** @use HasFactory<DepartmentFactory> */
     use HasFactory;
 
-    /** College program prefixes — BSIS, BSIT, ACT-*, BTVTED-*, DHRT, DHT, DIT, DMAT … */
+    /** College program prefixes �?" BSIS, BSIT, ACT-*, BTVTED-*, DHRT, DHT, DIT, DMAT �?� */
     private const COLLEGE_PREFIXES = ['ACT', 'BS', 'BTVTED', 'DHRT', 'DHT', 'DIT', 'DMAT'];
 
     /** @var array<string, string> */
@@ -50,6 +52,14 @@ class Department extends Model
         }
 
         return null;
+    }
+
+    /**
+     * @return BelongsTo<Division, $this>
+     */
+    public function division(): BelongsTo
+    {
+        return $this->belongsTo(Division::class);
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Models\Registration;
 use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -160,7 +161,7 @@ class CheckInTest extends TestCase
         ]);
     }
 
-    public function test_duplicate_scans_preserve_the_first_check_in_time(): void
+    public function test_second_scan_times_out_and_preserves_first_check_in_time(): void
     {
         $event = $this->liveEvent();
         $officer = $this->assignOfficer($event);
@@ -174,9 +175,15 @@ class CheckInTest extends TestCase
 
         Livewire::test('pages::events.attendees', ['event' => $event])
             ->call('checkInByToken', $registration->qrUrl())
-            ->assertSet('scanVariant', 'warning');
+            ->assertSet('scanVariant', 'success');
 
-        $this->assertEquals($original, $registration->refresh()->checked_in_at);
+        $registration->refresh();
+        $this->assertEquals($original, $registration->checked_in_at);
+        $this->assertNotNull($registration->checked_out_at);
+
+        Livewire::test('pages::events.attendees', ['event' => $event])
+            ->call('checkInByToken', $registration->qrUrl())
+            ->assertSet('scanVariant', 'warning');
     }
 
     public function test_officers_can_check_in_walk_ins_by_student_number(): void
@@ -247,6 +254,8 @@ class CheckInTest extends TestCase
 
     public function test_an_existing_registration_can_be_checked_in_even_when_full(): void
     {
+        Carbon::setTestNow('2026-12-14 07:30:00');
+
         $event = $this->liveEvent(maxParticipants: 1);
         $officer = $this->assignOfficer($event);
         $registration = $this->registrationFor($event);

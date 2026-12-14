@@ -115,9 +115,10 @@ final class AnalyticsReport
 
         $counts = $this->registrationCounts($events);
         $feedback = $this->feedbackTotals($events);
+        $timedOut = $this->timedOutCounts($events);
 
         return $events
-            ->map(function (Event $event) use ($counts, $feedback): array {
+            ->map(function (Event $event) use ($counts, $feedback, $timedOut): array {
                 $registered = $counts[$event->id][RegistrationStatus::Registered->value] ?? 0;
                 $checkedIn = $counts[$event->id][RegistrationStatus::CheckedIn->value] ?? 0;
                 $active = $registered + $checkedIn;
@@ -133,6 +134,7 @@ final class AnalyticsReport
                     'status' => $event->status,
                     'registered' => $active,
                     'checked_in' => $checkedIn,
+                    'timed_out' => $timedOut[$event->id] ?? 0,
                     'waitlisted' => $counts[$event->id][RegistrationStatus::Waitlisted->value] ?? 0,
                     'cancelled' => $counts[$event->id][RegistrationStatus::Cancelled->value] ?? 0,
                     'attendance_rate' => $active > 0 ? (int) round($checkedIn / $active * 100) : 0,
@@ -162,15 +164,19 @@ final class AnalyticsReport
         $registered = array_sum(array_column($events, 'registered'));
         $checkedIn = array_sum(array_column($events, 'checked_in'));
 
+        $timedOut = array_sum(array_column($events, 'timed_out'));
+
         return [
             'events' => $events,
             'totals' => [
                 'events' => count($events),
                 'registered' => $registered,
                 'checked_in' => $checkedIn,
+                'timed_out' => $timedOut,
                 'waitlisted' => array_sum(array_column($events, 'waitlisted')),
                 'cancelled' => array_sum(array_column($events, 'cancelled')),
                 'attendance_rate' => $registered > 0 ? (int) round($checkedIn / $registered * 100) : 0,
+                'timeout_rate' => $checkedIn > 0 ? (int) round($timedOut / $checkedIn * 100) : 0,
                 'feedback_count' => array_sum(array_column($events, 'feedback_count')),
                 'feedback_average' => $this->weightedAverage($events),
             ],
@@ -233,6 +239,31 @@ final class AnalyticsReport
 
         foreach ($rows as $row) {
             $counts[(int) $row->event_id][(string) $row->status] = (int) $row->total;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Timed-out counts grouped by event.
+     *
+     * @param  Collection<int, Event>  $events
+     * @return array<int, int>
+     */
+    private function timedOutCounts(Collection $events): array
+    {
+        $rows = DB::table('registrations')
+            ->select('event_id')
+            ->selectRaw('count(*) as total')
+            ->whereIn('event_id', $this->eventIds($events))
+            ->whereNotNull('checked_out_at')
+            ->groupBy('event_id')
+            ->get();
+
+        $counts = [];
+
+        foreach ($rows as $row) {
+            $counts[(int) $row->event_id] = (int) $row->total;
         }
 
         return $counts;

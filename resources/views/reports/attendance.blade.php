@@ -116,6 +116,7 @@
 
     @php
         $checkedIn = $registrations->filter(fn ($registration) => $registration->isCheckedIn())->count();
+        $timedOut = $registrations->filter(fn ($registration) => $registration->checked_out_at !== null)->count();
         $active = $registrations->filter(fn ($registration) => $registration->isActive())->count();
         $rate = $active > 0 ? (int) round($checkedIn / $active * 100) : 0;
     @endphp
@@ -129,6 +130,10 @@
             <td>
                 <span class="label">Checked in</span>
                 <span class="value">{{ $checkedIn }}</span>
+            </td>
+            <td>
+                <span class="label">Timed out</span>
+                <span class="value">{{ $timedOut }}</span>
             </td>
             <td>
                 <span class="label">Attendance rate</span>
@@ -145,13 +150,14 @@
         <thead>
             <tr>
                 <th style="width: 4%">#</th>
-                <th style="width: 22%">Attendee</th>
-                <th style="width: 12%">Student no.</th>
-                <th style="width: 10%">Department</th>
-                <th style="width: 12%">Status</th>
-                <th style="width: 14%">Registered</th>
-                <th style="width: 14%">Checked in</th>
-                <th style="width: 12%">By</th>
+                <th style="width: 18%">Attendee</th>
+                <th style="width: 10%">Student no.</th>
+                <th style="width: 8%">Dept</th>
+                <th style="width: 10%">Status</th>
+                <th style="width: 13%">Checked in</th>
+                <th style="width: 13%">Timed out</th>
+                <th style="width: 12%">In by</th>
+                <th style="width: 12%">Out by</th>
             </tr>
         </thead>
         <tbody>
@@ -162,13 +168,14 @@
                     <td>{{ $registration->user->student?->student_no ?? '—' }}</td>
                     <td>{{ $registration->user->student?->department?->code ?? '—' }}</td>
                     <td class="status">{{ $registration->status->label() }}</td>
-                    <td>{{ $registration->registered_at->format('M j, Y g:i A') }}</td>
                     <td>{{ $registration->checked_in_at?->format('M j, Y g:i A') ?? '—' }}</td>
+                    <td>{{ $registration->checked_out_at?->format('M j, Y g:i A') ?? '—' }}</td>
                     <td>{{ $registration->checkedInBy?->name ?? '—' }}</td>
+                    <td>{{ $registration->checkedOutBy?->name ?? '—' }}</td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="8">No registrations recorded for this event.</td>
+                    <td colspan="9">No registrations recorded for this event.</td>
                 </tr>
             @endforelse
         </tbody>

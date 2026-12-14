@@ -84,12 +84,15 @@ class CalendarTest extends TestCase
     {
         $user = User::factory()->student()->create();
 
+        $startsAt = Carbon::parse('2026-12-20 09:00:00');
+        $endsAt = Carbon::parse('2026-12-20 11:30:00');
+
         $event = Event::factory()->published()->create([
             'title' => 'Science Fair; Finals',
             'venue' => 'Gym, Main Campus',
             'description' => "Line one\nLine two",
-            'starts_at' => Carbon::parse('2026-12-20 09:00:00'),
-            'ends_at' => Carbon::parse('2026-12-20 11:30:00'),
+            'starts_at' => $startsAt,
+            'ends_at' => $endsAt,
         ]);
 
         $response = $this->actingAs($user)->get(route('events.calendar.event', $event));
@@ -105,8 +108,8 @@ class CalendarTest extends TestCase
         $this->assertStringContainsString("BEGIN:VCALENDAR\r\n", $ics);
         $this->assertStringContainsString("VERSION:2.0\r\n", $ics);
         $this->assertStringContainsString('BEGIN:VEVENT', $ics);
-        $this->assertStringContainsString('DTSTART:20261220T090000Z', $ics);
-        $this->assertStringContainsString('DTEND:20261220T113000Z', $ics);
+        $this->assertStringContainsString('DTSTART:'.$startsAt->copy()->utc()->format('Ymd\THis\Z'), $ics);
+        $this->assertStringContainsString('DTEND:'.$endsAt->copy()->utc()->format('Ymd\THis\Z'), $ics);
         $this->assertStringContainsString('SUMMARY:Science Fair\; Finals', $unfolded);
         $this->assertStringContainsString('LOCATION:Gym\, Main Campus', $unfolded);
         $this->assertStringContainsString('DESCRIPTION:Line one\nLine two', $unfolded);
@@ -196,8 +199,10 @@ class CalendarTest extends TestCase
 
     public function test_an_event_without_an_end_time_still_produces_a_valid_range(): void
     {
+        $startsAt = Carbon::parse('2026-12-20 09:00:00');
+
         $event = Event::factory()->published()->create([
-            'starts_at' => Carbon::parse('2026-12-20 09:00:00'),
+            'starts_at' => $startsAt,
             'ends_at' => null,
         ]);
 
@@ -205,7 +210,7 @@ class CalendarTest extends TestCase
             ->get(route('events.calendar.event', $event))
             ->streamedContent();
 
-        $this->assertStringContainsString('DTSTART:20261220T090000Z', $ics);
-        $this->assertStringContainsString('DTEND:20261220T100000Z', $ics);
+        $this->assertStringContainsString('DTSTART:'.$startsAt->copy()->utc()->format('Ymd\THis\Z'), $ics);
+        $this->assertStringContainsString('DTEND:'.$startsAt->copy()->addHour()->utc()->format('Ymd\THis\Z'), $ics);
     }
 }

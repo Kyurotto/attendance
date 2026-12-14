@@ -5,7 +5,9 @@ namespace Tests\Feature\Admin;
 use App\Enums\EventStatus;
 use App\Models\Event;
 use App\Models\User;
+use App\Notifications\EventApproved;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -41,6 +43,61 @@ class EventApprovalTest extends TestCase
         $this->assertNull($event->rejection_reason);
 
         $this->assertDatabaseHas('audit_logs', ['action' => 'event.approved']);
+    }
+
+    public function test_approving_event_notifies_all_students(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->admin()->create();
+        $event = Event::factory()->pending()->create();
+
+        // Create multiple students
+        $student1 = User::factory()->student()->create();
+        $student2 = User::factory()->student()->create();
+        User::factory()->organizer()->create(); // Should not be notified
+        User::factory()->inactive()->student()->create(); // Should not be notified (inactive)
+
+        $this->actingAs($admin);
+
+        Livewire::test('pages::admin.events')
+            ->call('approve', $event->id)
+            ->assertHasNoErrors();
+
+        // Assert notifications were sent to active students only
+        Notification::assertSentTo($student1, EventApproved::class, function ($notification) use ($event, $student1) {
+            $data = $notification->toArray($student1);
+
+            return $notification->event->id === $event->id
+                && data_get($data, 'icon') === 'check-circle'
+                && data_get($data, 'color') === 'green'
+                && str_contains(data_get($data, 'url'), route('events.show', ['event' => $event]));
+        });
+
+        Notification::assertSentTo($student2, EventApproved::class, function ($notification) use ($event) {
+            return $notification->event->id === $event->id;
+        });
+    }
+
+    public function test_approval_stores_in_app_notifications_without_a_queue_worker(): void
+    {
+        config(['queue.default' => 'database']);
+
+        $admin = User::factory()->admin()->create();
+        $student = User::factory()->student()->create();
+        $event = Event::factory()->pending()->create();
+
+        $this->actingAs($admin);
+
+        Livewire::test('pages::admin.events')
+            ->call('approve', $event->id)
+            ->assertHasNoErrors();
+
+        $this->assertSame(1, $student->notifications()->count());
+        $this->assertStringContainsString(
+            $event->title,
+            (string) $student->notifications()->firstOrFail()->data['title']
+        );
     }
 
     public function test_admins_can_reject_a_pending_event_with_a_reason(): void

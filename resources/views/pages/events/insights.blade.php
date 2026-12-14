@@ -39,6 +39,7 @@ new #[Title('Event insights')] class extends Component {
 
         $registered = $registrations->filter(fn (Registration $registration): bool => $registration->status === RegistrationStatus::Registered);
         $checkedIn = $registrations->filter(fn (Registration $registration): bool => $registration->status === RegistrationStatus::CheckedIn);
+        $timedOut = $registrations->filter(fn (Registration $registration): bool => $registration->checked_out_at !== null);
         $active = $registered->count() + $checkedIn->count();
         $capacity = $this->event->max_participants;
 
@@ -69,12 +70,14 @@ new #[Title('Event insights')] class extends Component {
             'totals' => [
                 'registered' => $registered->count(),
                 'checked_in' => $checkedIn->count(),
+                'timed_out' => $timedOut->count(),
                 'waitlisted' => $registrations->filter(fn (Registration $registration): bool => $registration->status === RegistrationStatus::Waitlisted)->count(),
                 'cancelled' => $registrations->filter(fn (Registration $registration): bool => $registration->status === RegistrationStatus::Cancelled)->count(),
                 'active' => $active,
                 'capacity' => $capacity,
                 'fill_rate' => $capacity !== null && $capacity > 0 ? (int) round($active / $capacity * 100) : null,
                 'attendance_rate' => $active > 0 ? (int) round($checkedIn->count() / $active * 100) : 0,
+                'timeout_rate' => $checkedIn->count() > 0 ? (int) round($timedOut->count() / $checkedIn->count() * 100) : 0,
             ],
             'departments' => $departments,
             'timeline' => $timeline
@@ -184,7 +187,7 @@ new #[Title('Event insights')] class extends Component {
         </div>
     </div>
 
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
             <flux:text size="sm">{{ __('Registered') }}</flux:text>
             <div class="mt-1 text-2xl font-semibold">{{ $this->report['totals']['active'] }}</div>
@@ -193,6 +196,12 @@ new #[Title('Event insights')] class extends Component {
         <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
             <flux:text size="sm">{{ __('Checked in') }}</flux:text>
             <div class="mt-1 text-2xl font-semibold">{{ $this->report['totals']['checked_in'] }}</div>
+        </div>
+
+        <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
+            <flux:text size="sm">{{ __('Timed out') }}</flux:text>
+            <div class="mt-1 text-2xl font-semibold">{{ $this->report['totals']['timed_out'] }}</div>
+            <flux:text size="sm">{{ $this->report['totals']['timeout_rate'] }}% {{ __('of checked-in') }}</flux:text>
         </div>
 
         <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">

@@ -2,8 +2,12 @@
 
 use App\Enums\UserRole;
 use App\Exports\StudentsImport;
+use App\Models\AcademicYear;
 use App\Models\AuditLog;
 use App\Models\Department;
+use App\Models\Division;
+use App\Models\Program;
+use App\Models\Section;
 use App\Models\Student;
 use App\Models\User;
 use Flux\Flux;
@@ -37,13 +41,23 @@ new #[Title('Students')] class extends Component {
 
     public string $student_no = '';
 
+    public ?int $division_id = null;
+
     public ?int $department_id = null;
+
+    public ?int $program_id = null;
+
+    public ?int $section_id = null;
+
+    public ?int $academic_year_id = null;
 
     public string $program = '';
 
     public string $section = '';
 
     public ?int $year_level = null;
+
+    public ?string $qr_token = null;
 
     public ?string $defaultImportPassword = 'student123';
 
@@ -92,11 +106,12 @@ new #[Title('Students')] class extends Component {
     public function students(): LengthAwarePaginator
     {
         return Student::query()
-            ->with(['user', 'department'])
+            ->with(['user', 'department', 'division', 'programRelation', 'sectionRelation', 'academicYear'])
             ->when($this->search !== '', function ($query): void {
                 $term = '%'.$this->search.'%';
 
                 $query->where('student_no', 'like', $term)
+                    ->orWhere('qr_token', 'like', $term)
                     ->orWhereHas('user', fn ($user) => $user->where('name', 'like', $term)->orWhere('email', 'like', $term));
             })
             // Imported students arrive in file order, so the list used to be
@@ -117,13 +132,94 @@ new #[Title('Students')] class extends Component {
         $this->resetPage();
     }
 
+    public function updatedDivisionId(): void
+    {
+        $this->department_id = null;
+        $this->program_id = null;
+        $this->section_id = null;
+        unset($this->departments, $this->programs, $this->sections);
+    }
+
+    public function updatedProgramId(): void
+    {
+        $this->section_id = null;
+
+        $program = $this->program_id ? Program::query()->find($this->program_id) : null;
+        if ($program) {
+            $this->division_id = $program->division_id;
+            $this->department_id = $program->department_id ?? $this->department_id;
+            $this->program = $program->code;
+        }
+
+        unset($this->sections);
+    }
+
+    public function updatedSectionId(): void
+    {
+        $section = $this->section_id ? Section::query()->find($this->section_id) : null;
+        if ($section) {
+            $this->year_level = $section->year_level;
+            $this->section = $section->name;
+            $this->academic_year_id = $section->academic_year_id ?? $this->academic_year_id;
+            $this->program_id = $section->program_id;
+        }
+    }
+
+    /**
+     * @return Collection<int, Division>
+     */
+    #[Computed]
+    public function divisions(): Collection
+    {
+        return Division::query()->where('is_active', true)->orderBy('name')->get();
+    }
+
     /**
      * @return Collection<int, Department>
      */
     #[Computed]
     public function departments(): Collection
     {
-        return Department::query()->orderBy('name')->get();
+        return Department::query()
+            ->when($this->division_id !== null, fn ($query) => $query->where('division_id', $this->division_id))
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, Program>
+     */
+    #[Computed]
+    public function programs(): Collection
+    {
+        return Program::query()
+            ->when($this->division_id !== null, fn ($query) => $query->where('division_id', $this->division_id))
+            ->where('is_active', true)
+            ->orderBy('code')
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, Section>
+     */
+    #[Computed]
+    public function sections(): Collection
+    {
+        return Section::query()
+            ->when($this->program_id !== null, fn ($query) => $query->where('program_id', $this->program_id))
+            ->where('is_active', true)
+            ->orderBy('year_level')
+            ->orderBy('name')
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, AcademicYear>
+     */
+    #[Computed]
+    public function academicYears(): Collection
+    {
+        return AcademicYear::query()->orderByDesc('name')->orderBy('semester')->get();
     }
 
     /**
@@ -330,15 +426,21 @@ new #[Title('Students')] class extends Component {
         $this->email = '';
         $this->password = '';
         $this->student_no = '';
+        $this->division_id = null;
         $this->department_id = null;
+        $this->program_id = null;
+        $this->section_id = null;
+        $this->academic_year_id = null;
         $this->program = '';
         $this->year_level = null;
         $this->section = '';
+        $this->qr_token = null;
+        unset($this->departments, $this->programs, $this->sections);
     }
 
     public function edit(int $studentId): void
     {
-        $student = Student::query()->with('user')->findOrFail($studentId);
+        $student = Student::query()->with(['user', 'sectionRelation'])->findOrFail($studentId);
 
         $this->resetValidation();
         $this->editingId = $student->id;
@@ -346,10 +448,16 @@ new #[Title('Students')] class extends Component {
         $this->email = $student->email ?? $student->user->email;
         $this->password = '';
         $this->student_no = $student->student_no;
+        $this->division_id = $student->division_id;
         $this->department_id = $student->department_id;
-        $this->program = (string) $student->program;
+        $this->program_id = $student->program_id;
+        $this->section_id = $student->section_id;
+        $this->academic_year_id = $student->academic_year_id;
+        $this->program = (string) ($student->program ?? $student->programRelation?->code ?? '');
         $this->year_level = $student->year_level;
-        $this->section = $student->section ?? '';
+        $this->section = (string) ($student->section ?? $student->sectionRelation?->name ?? '');
+        $this->qr_token = $student->qr_token;
+        unset($this->departments, $this->programs, $this->sections);
 
         Flux::modal('student-form')->show();
     }
@@ -365,13 +473,39 @@ new #[Title('Students')] class extends Component {
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($student?->user_id)],
             'password' => [$student === null ? 'required' : 'nullable', 'string', 'min:8'],
             'student_no' => ['required', 'string', 'max:30', Rule::unique('students', 'student_no')->ignore($student?->id)],
+            'division_id' => ['nullable', 'integer', 'exists:divisions,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'program_id' => ['nullable', 'integer', 'exists:programs,id'],
+            'section_id' => ['nullable', 'integer', 'exists:sections,id'],
+            'academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'],
             'program' => ['nullable', 'string', 'max:120'],
-            'year_level' => ['nullable', 'integer', 'between:1,6'],
+            'year_level' => ['nullable', 'integer', 'between:1,12'],
             'section' => ['nullable', 'string', 'max:60'],
         ]);
 
+        $programModel = ! empty($validated['program_id']) ? Program::query()->find($validated['program_id']) : null;
+        $sectionModel = ! empty($validated['section_id']) ? Section::query()->find($validated['section_id']) : null;
+
+        $validated['division_id'] = $validated['division_id'] ?? $programModel?->division_id;
+        $validated['department_id'] = $validated['department_id'] ?? $programModel?->department_id;
+        $validated['program'] = ($validated['program'] ?? '') !== '' ? $validated['program'] : $programModel?->code;
+        $validated['year_level'] = $validated['year_level'] ?? $sectionModel?->year_level;
+        $validated['section'] = ($validated['section'] ?? '') !== '' ? $validated['section'] : $sectionModel?->name;
+        $validated['academic_year_id'] = $validated['academic_year_id'] ?? $sectionModel?->academic_year_id;
+
         DB::transaction(function () use ($validated, $student): void {
+            $studentData = [
+                'student_no' => $validated['student_no'],
+                'division_id' => $validated['division_id'] ?? null,
+                'department_id' => $validated['department_id'] ?? null,
+                'program_id' => $validated['program_id'] ?? null,
+                'section_id' => $validated['section_id'] ?? null,
+                'academic_year_id' => $validated['academic_year_id'] ?? null,
+                'program' => $validated['program'] ?? null,
+                'year_level' => $validated['year_level'] ?? null,
+                'section' => $validated['section'] ?? null,
+            ];
+
             if ($student !== null) {
                 $student->user->update([
                     'name' => $validated['name'],
@@ -382,13 +516,7 @@ new #[Title('Students')] class extends Component {
                     $student->user->update(['password' => $validated['password']]);
                 }
 
-                $student->update([
-                    'student_no' => $validated['student_no'],
-                    'department_id' => $validated['department_id'] ?? null,
-                    'program' => $validated['program'] ?? null,
-                    'year_level' => $validated['year_level'] ?? null,
-                    'section' => $validated['section'] !== '' ? $validated['section'] : null,
-                ]);
+                $student->update($studentData);
 
                 AuditLog::record('student.updated', "Updated student {$student->student_no}.", $student);
 
@@ -405,13 +533,8 @@ new #[Title('Students')] class extends Component {
             $user->is_active = true;
             $user->save();
 
-            $created = Student::query()->create([
+            $created = Student::query()->create($studentData + [
                 'user_id' => $user->id,
-                'student_no' => $validated['student_no'],
-                'department_id' => $validated['department_id'] ?? null,
-                'program' => $validated['program'] ?? null,
-                'year_level' => $validated['year_level'] ?? null,
-                'section' => $validated['section'] !== '' ? $validated['section'] : null,
             ]);
 
             AuditLog::record('student.created', "Created student {$created->student_no}.", $created);
@@ -482,7 +605,7 @@ new #[Title('Students')] class extends Component {
             'importedStudentNo' => ['required', 'string', 'max:30'],
             'importedDepartmentId' => ['nullable', 'integer', 'exists:departments,id'],
             'importedProgram' => ['nullable', 'string', 'max:120'],
-            'importedYearLevel' => ['nullable', 'integer', 'between:1,6'],
+            'importedYearLevel' => ['nullable', 'integer', 'between:1,12'],
             'importedSection' => ['nullable', 'string', 'max:60'],
         ]);
 
@@ -530,8 +653,12 @@ new #[Title('Students')] class extends Component {
             <flux:subheading>{{ __('Student accounts and academic details used in attendance reports.') }}</flux:subheading>
         </div>
 
-        <div class="flex items-end gap-3">
-            <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search name, email, or student no.')" class="w-64" />
+        <div class="flex flex-wrap items-end gap-3">
+            <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" :placeholder="__('Search name, email, or student no.')" class="w-full sm:w-64" />
+
+            <flux:button variant="ghost" icon="printer" :href="route('admin.students.qr-print')" wire:navigate>
+                {{ __('Print QR IDs') }}
+            </flux:button>
 
             <flux:button variant="outline" icon="inbox" wire:click="importModal">
                 {{ __('Import Excel/CSV') }}
@@ -602,9 +729,10 @@ new #[Title('Students')] class extends Component {
         <flux:table.columns>
             <flux:table.column>{{ __('Student no.') }}</flux:table.column>
             <flux:table.column>{{ __('Name') }}</flux:table.column>
-            <flux:table.column>{{ __('Department') }}</flux:table.column>
-            <flux:table.column>{{ __('Program') }}</flux:table.column>
+            <flux:table.column>{{ __('Division') }}</flux:table.column>
+            <flux:table.column>{{ __('Program / Strand') }}</flux:table.column>
             <flux:table.column>{{ __('Section') }}</flux:table.column>
+            <flux:table.column>{{ __('QR') }}</flux:table.column>
             <flux:table.column>{{ __('Status') }}</flux:table.column>
             <flux:table.column />
         </flux:table.columns>
@@ -619,27 +747,44 @@ new #[Title('Students')] class extends Component {
                             <flux:text size="sm">{{ $student->email ?? $student->user->email }}</flux:text>
                         </div>
                     </flux:table.cell>
-                    <flux:table.cell>{{ $student->department?->code ?? '—' }}</flux:table.cell>
-                    <flux:table.cell>{{ $student->program ?? '—' }}</flux:table.cell>
-                    <flux:table.cell>{{ $student->section ?? '—' }}</flux:table.cell>
+                    <flux:table.cell>{{ $student->division?->code ?? $student->department?->code ?? '—' }}</flux:table.cell>
+                    <flux:table.cell>{{ $student->programRelation?->code ?? $student->program ?? '—' }}</flux:table.cell>
+                    <flux:table.cell>{{ $student->sectionRelation?->label() ?? $student->section ?? '—' }}</flux:table.cell>
+                    <flux:table.cell>
+                        @if ($student->qr_token)
+                            <flux:badge color="zinc" size="sm">{{ __('Ready') }}</flux:badge>
+                        @else
+                            <flux:badge color="amber" size="sm">{{ __('Missing') }}</flux:badge>
+                        @endif
+                    </flux:table.cell>
                     <flux:table.cell>
                         <flux:badge :color="$student->user->is_active ? 'green' : 'red'" size="sm">
                             {{ $student->user->is_active ? __('Active') : __('Inactive') }}
                         </flux:badge>
                     </flux:table.cell>
                     <flux:table.cell class="text-end">
-                        <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="edit({{ $student->id }})">
-                            {{ __('Edit') }}
-                        </flux:button>
+                        <div class="flex flex-wrap justify-end gap-1">
+                            <flux:button size="sm" variant="ghost" icon="clock" :href="route('admin.students.attendance', $student)" wire:navigate>
+                                {{ __('Attendance') }}
+                            </flux:button>
 
-                        <flux:button size="sm" variant="ghost" wire:click="toggleActive({{ $student->id }})">
-                            {{ $student->user->is_active ? __('Deactivate') : __('Activate') }}
-                        </flux:button>
+                            <flux:button size="sm" variant="ghost" icon="qr-code" :href="route('admin.students.qr', $student)" wire:navigate>
+                                {{ __('QR ID') }}
+                            </flux:button>
+
+                            <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="edit({{ $student->id }})">
+                                {{ __('Edit') }}
+                            </flux:button>
+
+                            <flux:button size="sm" variant="ghost" wire:click="toggleActive({{ $student->id }})">
+                                {{ $student->user->is_active ? __('Deactivate') : __('Activate') }}
+                            </flux:button>
+                        </div>
                     </flux:table.cell>
                 </flux:table.row>
             @empty
                 <flux:table.row>
-                    <flux:table.cell colspan="6">
+                    <flux:table.cell colspan="8">
                         <flux:text>{{ __('No students found.') }}</flux:text>
                     </flux:table.cell>
                 </flux:table.row>
@@ -785,7 +930,7 @@ new #[Title('Students')] class extends Component {
                 <flux:input wire:model="importedProgram" :label="__('Program')" type="text" placeholder="BSIT" maxlength="120" />
             </div>
 
-            <flux:input wire:model="importedYearLevel" :label="__('Year level')" type="number" min="1" max="6" />
+            <flux:input wire:model="importedYearLevel" :label="__('Year / Grade level')" type="number" min="1" max="12" />
 
             <flux:input wire:model="importedSection" :label="__('Section')" type="text" placeholder="1A / ABM1-1 / STEM-2" maxlength="60" />
 
@@ -799,13 +944,13 @@ new #[Title('Students')] class extends Component {
         </form>
     </flux:modal>
 
-    <flux:modal name="student-form" class="md:w-[32rem]">
+    <flux:modal name="student-form" class="w-[calc(100vw-2rem)] max-w-[40rem] md:w-[40rem]">
         <form wire:submit="save" class="space-y-6">
             <div>
                 <flux:heading size="lg">
                     {{ $editingId === null ? __('New student') : __('Edit student') }}
                 </flux:heading>
-                <flux:subheading>{{ __('The account is created with the student role.') }}</flux:subheading>
+                <flux:subheading>{{ __('The account is created with the student role. A permanent QR token is generated for attendance scanning.') }}</flux:subheading>
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2">
@@ -825,29 +970,60 @@ new #[Title('Students')] class extends Component {
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2">
-                <flux:select wire:model="department_id" :label="__('Department')" :placeholder="__('No department')">
-                    <flux:select.option value="">{{ __('No department') }}</flux:select.option>
-
-                    @foreach ($this->departments as $department)
-                        <flux:select.option :value="$department->id">
-                            {{ $department->code }} — {{ $department->name }}
-                        </flux:select.option>
+                <flux:select wire:model.live="division_id" :label="__('Division')" :placeholder="__('No division')">
+                    <flux:select.option value="">{{ __('No division') }}</flux:select.option>
+                    @foreach ($this->divisions as $division)
+                        <flux:select.option :value="$division->id">{{ $division->code }} — {{ $division->name }}</flux:select.option>
                     @endforeach
                 </flux:select>
 
-                <flux:input wire:model="program" :label="__('Program')" type="text" placeholder="BSIT" maxlength="120" />
+                <flux:select wire:model="department_id" :label="__('Department')" :placeholder="__('No department')">
+                    <flux:select.option value="">{{ __('No department') }}</flux:select.option>
+                    @foreach ($this->departments as $department)
+                        <flux:select.option :value="$department->id">{{ $department->code }} — {{ $department->name }}</flux:select.option>
+                    @endforeach
+                </flux:select>
             </div>
 
-            <flux:input wire:model="year_level" :label="__('Year level')" type="number" min="1" max="6" />
+            <div class="grid gap-4 sm:grid-cols-2">
+                <flux:select wire:model.live="program_id" :label="__('Program / Strand')" :placeholder="__('No program/strand')">
+                    <flux:select.option value="">{{ __('No program/strand') }}</flux:select.option>
+                    @foreach ($this->programs as $programOption)
+                        <flux:select.option :value="$programOption->id">{{ $programOption->code }} — {{ $programOption->name }}</flux:select.option>
+                    @endforeach
+                </flux:select>
 
-            <flux:input wire:model="section" :label="__('Section')" type="text" placeholder="1A / ABM1-1 / STEM-2" maxlength="60" />
+                <flux:select wire:model="academic_year_id" :label="__('Academic year')" :placeholder="__('No academic year')">
+                    <flux:select.option value="">{{ __('No academic year') }}</flux:select.option>
+                    @foreach ($this->academicYears as $year)
+                        <flux:select.option :value="$year->id">{{ $year->label() }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+            </div>
 
-            <div class="flex justify-end gap-2">
+            <div class="grid gap-4 sm:grid-cols-3">
+                <flux:input wire:model="year_level" :label="__('Year / Grade')" type="number" min="1" max="12" />
+                <flux:select wire:model.live="section_id" :label="__('Section (from list)')" :placeholder="__('No section')">
+                    <flux:select.option value="">{{ __('No section') }}</flux:select.option>
+                    @foreach ($this->sections as $sectionOption)
+                        <flux:select.option :value="$sectionOption->id">{{ $sectionOption->year_level }}-{{ $sectionOption->name }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+                <flux:input wire:model="section" :label="__('Section name')" type="text" placeholder="1A / G11 Amiable" maxlength="60" />
+            </div>
+
+            <flux:input wire:model="program" :label="__('Program/Strand code (fallback)')" type="text" placeholder="BSIT / ABM" maxlength="120" />
+
+            @if ($editingId !== null)
+                <flux:input :value="$qr_token ?? __('Will be generated on save')" :label="__('Permanent QR token')" type="text" readonly />
+            @endif
+
+            <div class="flex flex-wrap justify-end gap-2">
                 <flux:modal.close>
-                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                    <flux:button variant="ghost" class="w-full sm:w-auto">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
 
-                <flux:button variant="primary" type="submit">{{ __('Save') }}</flux:button>
+                <flux:button variant="primary" type="submit" class="w-full sm:w-auto">{{ __('Save') }}</flux:button>
             </div>
         </form>
     </flux:modal>

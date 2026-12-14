@@ -34,6 +34,14 @@ use Illuminate\Support\Str;
  * @property string $venue
  * @property Carbon $starts_at
  * @property Carbon|null $ends_at
+ * @property string $morning_time_in_opens
+ * @property string $morning_time_in_closes
+ * @property string $morning_time_out_opens
+ * @property string $morning_time_out_closes
+ * @property string $afternoon_time_in_opens
+ * @property string $afternoon_time_in_closes
+ * @property string $afternoon_time_out_opens
+ * @property string $afternoon_time_out_closes
  * @property Carbon|null $registration_deadline
  * @property int|null $max_participants
  * @property EventRegistrationMode $registration_mode
@@ -57,6 +65,14 @@ use Illuminate\Support\Str;
     'venue',
     'starts_at',
     'ends_at',
+    'morning_time_in_opens',
+    'morning_time_in_closes',
+    'morning_time_out_opens',
+    'morning_time_out_closes',
+    'afternoon_time_in_opens',
+    'afternoon_time_in_closes',
+    'afternoon_time_out_opens',
+    'afternoon_time_out_closes',
     'registration_deadline',
     'max_participants',
     'registration_mode',
@@ -71,6 +87,22 @@ class Event extends Model
 {
     /** @use HasFactory<EventFactory> */
     use HasFactory, SoftDeletes;
+
+    /**
+     * The default attendance windows, used before the event is saved.
+     *
+     * @var array<string, string>
+     */
+    protected $attributes = [
+        'morning_time_in_opens' => '07:00',
+        'morning_time_in_closes' => '08:30',
+        'morning_time_out_opens' => '11:00',
+        'morning_time_out_closes' => '12:00',
+        'afternoon_time_in_opens' => '13:00',
+        'afternoon_time_in_closes' => '14:00',
+        'afternoon_time_out_opens' => '16:00',
+        'afternoon_time_out_closes' => '17:00',
+    ];
 
     /**
      * @return array<string, string>
@@ -331,6 +363,100 @@ class Event extends Model
 
         return $now->greaterThanOrEqualTo($this->checkInOpensAt())
             && $now->lessThanOrEqualTo($this->checkInClosesAt());
+    }
+
+    /**
+     * The four attendance windows for the event day, in display order.
+     *
+     * Each window is a list with the keys period, type, label, opens and
+     * closes. The times are pinned to the date the event starts.
+     *
+     * @return array<int, array{period: string, type: string, label: string, opens: CarbonInterface, closes: CarbonInterface}>
+     */
+    public function attendanceWindows(?string $type = null): array
+    {
+        $date = $this->starts_at->copy()->startOfDay();
+        $windows = [];
+
+        $definitions = [
+            ['morning', 'in', 'morning_time_in_opens', 'morning_time_in_closes', 'Morning time in'],
+            ['morning', 'out', 'morning_time_out_opens', 'morning_time_out_closes', 'Morning time out'],
+            ['afternoon', 'in', 'afternoon_time_in_opens', 'afternoon_time_in_closes', 'Afternoon time in'],
+            ['afternoon', 'out', 'afternoon_time_out_opens', 'afternoon_time_out_closes', 'Afternoon time out'],
+        ];
+
+        foreach ($definitions as [$period, $windowType, $opensColumn, $closesColumn, $label]) {
+            if ($type !== null && $type !== $windowType) {
+                continue;
+            }
+
+            $opens = Carbon::parse($date->format('Y-m-d').' '.($this->{$opensColumn} ?? '00:00'));
+            $closes = Carbon::parse($date->format('Y-m-d').' '.($this->{$closesColumn} ?? '00:00'));
+
+            // A window that ends before it opens runs past midnight.
+            if ($closes->lessThan($opens)) {
+                $closes->addDay();
+            }
+
+            $windows[] = [
+                'period' => $period,
+                'type' => $windowType,
+                'label' => __($label),
+                'opens' => $opens,
+                'closes' => $closes,
+            ];
+        }
+
+        return $windows;
+    }
+
+    /**
+     * The attendance window that contains the given moment, if any.
+     *
+     * @return array{period: string, type: string, label: string, opens: CarbonInterface, closes: CarbonInterface}|null
+     */
+    public function openAttendanceWindow(?CarbonInterface $now = null, ?string $type = null): ?array
+    {
+        $now ??= Carbon::now();
+
+        foreach ($this->attendanceWindows($type) as $window) {
+            if ($now->betweenIncluded($window['opens'], $window['closes'])) {
+                return $window;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Determine whether a scan can still be recorded today: a window is open
+     * now or another one starts later this day.
+     */
+    public function hasRemainingAttendanceWindow(?CarbonInterface $now = null): bool
+    {
+        $now ??= Carbon::now();
+
+        return $this->openAttendanceWindow($now) !== null
+            || $this->nextAttendanceWindow('in', $now) !== null
+            || $this->nextAttendanceWindow('out', $now) !== null;
+    }
+
+    /**
+     * The next window of the given type that has not opened yet.
+     *
+     * @return array{period: string, type: string, label: string, opens: CarbonInterface, closes: CarbonInterface}|null
+     */
+    public function nextAttendanceWindow(string $type, ?CarbonInterface $now = null): ?array
+    {
+        $now ??= Carbon::now();
+
+        foreach ($this->attendanceWindows($type) as $window) {
+            if ($window['opens']->greaterThan($now)) {
+                return $window;
+            }
+        }
+
+        return null;
     }
 
     /**

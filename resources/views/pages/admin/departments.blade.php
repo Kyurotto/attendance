@@ -2,27 +2,39 @@
 
 use App\Models\AuditLog;
 use App\Models\Department;
+use App\Models\Division;
 use Flux\Flux;
-use Illuminate\Support\Collection;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new #[Title('Departments')] class extends Component {
+new #[Title('Departments')] class extends Component
+{
     use WithPagination;
+
     public ?int $editingId = null;
+
+    public ?int $division_id = null;
 
     public string $code = '';
 
     public string $name = '';
 
     #[Computed]
+    public function divisions(): Collection
+    {
+        return Division::query()->orderBy('name')->get(['id', 'name']);
+    }
+
+    #[Computed]
     public function departments(): LengthAwarePaginator
     {
         return Department::query()
+            ->with('division')
             ->withCount('students')
             ->orderBy('name')
             ->paginate(10);
@@ -32,6 +44,7 @@ new #[Title('Departments')] class extends Component {
     {
         $this->resetValidation();
         $this->editingId = null;
+        $this->division_id = null;
         $this->code = '';
         $this->name = '';
 
@@ -44,6 +57,7 @@ new #[Title('Departments')] class extends Component {
 
         $this->resetValidation();
         $this->editingId = $department->id;
+        $this->division_id = $department->division_id;
         $this->code = $department->code;
         $this->name = $department->name;
 
@@ -53,6 +67,7 @@ new #[Title('Departments')] class extends Component {
     public function save(): void
     {
         $validated = $this->validate([
+            'division_id' => ['nullable', 'integer', 'exists:divisions,id'],
             'code' => ['required', 'string', 'max:20', Rule::unique('departments', 'code')->ignore($this->editingId)],
             'name' => ['required', 'string', 'max:255'],
         ]);
@@ -115,6 +130,7 @@ new #[Title('Departments')] class extends Component {
         <flux:table.columns>
             <flux:table.column>{{ __('Code') }}</flux:table.column>
             <flux:table.column>{{ __('Name') }}</flux:table.column>
+            <flux:table.column>{{ __('Division') }}</flux:table.column>
             <flux:table.column>{{ __('Students') }}</flux:table.column>
             <flux:table.column />
         </flux:table.columns>
@@ -124,26 +140,29 @@ new #[Title('Departments')] class extends Component {
                 <flux:table.row :key="$department->id">
                     <flux:table.cell class="font-medium">{{ $department->code }}</flux:table.cell>
                     <flux:table.cell>{{ $department->name }}</flux:table.cell>
+                    <flux:table.cell>{{ $department->division?->name ?? __('—') }}</flux:table.cell>
                     <flux:table.cell>{{ $department->students_count }}</flux:table.cell>
                     <flux:table.cell class="text-end">
-                        <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="edit({{ $department->id }})">
-                            {{ __('Edit') }}
-                        </flux:button>
+                        <div class="flex flex-wrap justify-end gap-1">
+                            <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="edit({{ $department->id }})">
+                                {{ __('Edit') }}
+                            </flux:button>
 
-                        <flux:button
-                            size="sm"
-                            variant="ghost"
-                            icon="trash"
-                            wire:click="delete({{ $department->id }})"
-                            wire:confirm="{{ __('Delete this department?') }}"
-                        >
-                            {{ __('Delete') }}
-                        </flux:button>
+                            <flux:button
+                                size="sm"
+                                variant="ghost"
+                                icon="trash"
+                                wire:click="delete({{ $department->id }})"
+                                wire:confirm="{{ __('Delete this department?') }}"
+                            >
+                                {{ __('Delete') }}
+                            </flux:button>
+                        </div>
                     </flux:table.cell>
                 </flux:table.row>
             @empty
                 <flux:table.row>
-                    <flux:table.cell colspan="4">
+                    <flux:table.cell colspan="5">
                         <flux:text>{{ __('No departments yet. Add your first department to get started.') }}</flux:text>
                     </flux:table.cell>
                 </flux:table.row>
@@ -151,7 +170,7 @@ new #[Title('Departments')] class extends Component {
         </flux:table.rows>
     </flux:table>
 
-    <flux:modal name="department-form" class="md:w-96">
+    <flux:modal name="department-form" class="w-full max-w-md">
         <form wire:submit="save" class="space-y-6">
             <div>
                 <flux:heading size="lg">
@@ -159,6 +178,13 @@ new #[Title('Departments')] class extends Component {
                 </flux:heading>
                 <flux:subheading>{{ __('Codes are unique, for example CCS or CBA.') }}</flux:subheading>
             </div>
+
+            <flux:select wire:model="division_id" :label="__('Division')" :placeholder="__('No division')">
+                <flux:select.option value="">{{ __('No division') }}</flux:select.option>
+                @foreach ($this->divisions as $division)
+                    <flux:select.option :value="$division->id">{{ $division->name }}</flux:select.option>
+                @endforeach
+            </flux:select>
 
             <flux:input wire:model="code" :label="__('Code')" type="text" required maxlength="20" />
 

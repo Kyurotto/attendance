@@ -3,6 +3,7 @@
 use App\Enums\RegistrationStatus;
 use App\Models\AuditLog;
 use App\Models\Event;
+use App\Models\EventSession;
 use App\Models\Registration;
 use App\Notifications\EventAnnouncementPosted;
 use App\Notifications\RegistrationConfirmed;
@@ -70,6 +71,20 @@ new #[Title('Event details')] class extends Component {
             ->count() + 1;
     }
 
+    /**
+     * The session the student should check in to, if the event uses sessions.
+     */
+    #[Computed]
+    public function checkInSession(): ?EventSession
+    {
+        if ($this->sessions->isEmpty()) {
+            return null;
+        }
+
+        return $this->sessions->first(fn (EventSession $session): bool => $session->checkInIsOpen())
+            ?? $this->sessions->last();
+    }
+
     public function register(): void
     {
         $user = Auth::user();
@@ -128,7 +143,7 @@ new #[Title('Event details')] class extends Component {
 
         $user->notify(new RegistrationConfirmed($registration));
 
-        unset($this->registration, $this->waitlistPosition);
+        unset($this->registration, $this->waitlistPosition, $this->checkInSession);
 
         Flux::toast(
             variant: $registration->isWaitlisted() ? 'warning' : 'success',
@@ -231,7 +246,7 @@ new #[Title('Event details')] class extends Component {
 
         app(WaitlistPromoter::class)->promoteNext($this->event);
 
-        unset($this->registration, $this->waitlistPosition);
+        unset($this->registration, $this->waitlistPosition, $this->checkInSession);
 
         Flux::toast(variant: 'success', text: __('Your registration has been cancelled.'));
     }
@@ -450,7 +465,7 @@ new #[Title('Event details')] class extends Component {
             @endif
         </div>
 
-        <aside class="space-y-4">
+        <aside class="order-first space-y-4 lg:order-last">
             @php($registration = $this->registration())
 
             <div class="rounded-xl border border-zinc-200 p-5 dark:border-zinc-700">
@@ -544,6 +559,66 @@ new #[Title('Event details')] class extends Component {
                         <flux:text size="sm" class="text-center">
                             {{ __('Show this QR to an attendance officer at the door.') }}
                         </flux:text>
+
+                        @if (! $event->hasEnded() || $event->hasRemainingAttendanceWindow())
+                            <div x-data="ticketScanner()" class="space-y-2">
+                                {{-- Live scanner: works over HTTPS (the tunnel) and on localhost. --}}
+                                <div x-show="cameraAvailable" class="space-y-2">
+                                    <div class="relative overflow-hidden rounded-lg" x-bind:class="starting && 'min-h-48'">
+                                        <div id="ticket-qr-reader" wire:ignore class="[&_video]:w-full"></div>
+
+                                        <div
+                                            x-cloak
+                                            x-show="starting"
+                                            class="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-zinc-50/95 text-sm text-zinc-600 dark:bg-zinc-900/95 dark:text-zinc-300"
+                                        >
+                                            <flux:icon.loading variant="mini" />
+                                            <span>{{ __('Starting camera...') }}</span>
+                                        </div>
+                                    </div>
+
+                                    <flux:button variant="primary" class="w-full" icon="camera" type="button" x-on:click="running ? stop() : start()" x-bind:disabled="starting">
+                                        <span x-show="! running">{{ __('Scan QR code') }}</span>
+                                        <span x-cloak x-show="running">{{ __('Stop scanning') }}</span>
+                                    </flux:button>
+                                </div>
+
+                                {{-- Plain http:// blocks the camera, so photograph the code instead. --}}
+                                <div x-show="! cameraAvailable" class="space-y-2">
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        capture="environment"
+                                        class="hidden"
+                                        x-ref="photo"
+                                        x-on:change="handlePhoto"
+                                    />
+
+                                    <flux:button variant="primary" class="w-full" icon="camera" type="button" x-on:click="$refs.photo.click()" x-bind:disabled="busy">
+                                        <span x-show="! busy">{{ __('Scan QR code') }}</span>
+                                        <span x-cloak x-show="busy">{{ __('Reading photo...') }}</span>
+                                    </flux:button>
+                                </div>
+
+                                <flux:text x-cloak x-show="error" x-text="error" class="text-red-600 dark:text-red-400"></flux:text>
+                            </div>
+
+                            @if (! $event->hasSessions())
+                                <div class="space-y-1 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-900">
+                                    <flux:text size="sm" class="font-medium">{{ __('Attendance windows') }}</flux:text>
+
+                                    @foreach ($event->attendanceWindows() as $window)
+                                        <flux:text size="sm" wire:key="ticket-window-{{ $window['period'] }}-{{ $window['type'] }}">
+                                            {{ $window['label'] }}: {{ $window['opens']->format('g:i A') }} – {{ $window['closes']->format('g:i A') }}
+                                        </flux:text>
+                                    @endforeach
+
+                                    <flux:text size="sm">
+                                        {{ __('Scan the event QR to time in. A time in after its window is recorded as late. Time out needs its own window.') }}
+                                    </flux:text>
+                                </div>
+                            @endif
+                        @endif
 
                         @if ($registration->isCheckedIn())
                             <flux:callout variant="success" icon="check-circle">

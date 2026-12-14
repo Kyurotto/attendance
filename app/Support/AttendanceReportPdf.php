@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Event;
+use App\Models\Registration;
 use Dompdf\Dompdf;
 use Illuminate\Support\Facades\File;
 
@@ -10,13 +11,15 @@ class AttendanceReportPdf
 {
     /**
      * Render the event attendance report as a PDF binary string.
+     *
+     * @param  iterable<int, Registration>|null  $registrations
      */
-    public function render(Event $event): string
+    public function render(Event $event, ?iterable $registrations = null): string
     {
         $event->loadMissing('organizer');
 
-        $registrations = $event->registrations()
-            ->with(['user.student.department', 'checkedInBy'])
+        $registrations ??= $event->registrations()
+            ->with(['user.student.department', 'checkedInBy', 'checkedOutBy'])
             ->orderBy('id')
             ->get();
 
