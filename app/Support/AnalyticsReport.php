@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
  *     id: int,
  *     title: string,
  *     slug: string,
+ *     academic_year: string|null,
  *     organizer: string,
  *     starts_at: Carbon,
  *     status: EventStatus,
@@ -79,17 +80,26 @@ final class AnalyticsReport
      */
     private ?Collection $completed = null;
 
-    private function __construct(private readonly ?Carbon $from, private readonly string $period) {}
+    private function __construct(
+        private readonly ?Carbon $from,
+        private readonly string $period,
+        private readonly ?int $academicYearId = null,
+    ) {}
 
     /**
-     * Build a report for one of the values in PERIODS, or all time.
+     * Build a report for one of the values in PERIODS, or all time,
+     * optionally limited to a single academic year.
      */
-    public static function forPeriod(string $period): self
+    public static function forPeriod(string $period, ?int $academicYearId = null): self
     {
         $days = is_numeric($period) ? (self::PERIODS[(int) $period] ?? null) : null;
         $key = $days === null ? self::DEFAULT_PERIOD : (string) $days;
 
-        return new self($days === null ? null : Carbon::now()->subDays($days)->startOfDay(), $key);
+        return new self(
+            $days === null ? null : Carbon::now()->subDays($days)->startOfDay(),
+            $key,
+            $academicYearId,
+        );
     }
 
     /**
@@ -129,6 +139,7 @@ final class AnalyticsReport
                     'id' => $event->id,
                     'title' => $event->title,
                     'slug' => $event->slug,
+                    'academic_year' => $event->academicYear?->label(),
                     'organizer' => $event->organizer->name,
                     'starts_at' => $event->starts_at,
                     'status' => $event->status,
@@ -211,7 +222,8 @@ final class AnalyticsReport
         $events = Event::query()
             ->whereIn('status', [EventStatus::Published->value, EventStatus::Archived->value])
             ->when($this->from !== null, fn (Builder $query) => $query->where('starts_at', '>=', $this->from))
-            ->with('organizer:id,name')
+            ->when($this->academicYearId !== null, fn (Builder $query) => $query->where('academic_year_id', $this->academicYearId))
+            ->with(['organizer:id,name', 'academicYear:id,name,semester'])
             ->orderByDesc('starts_at')
             ->get();
 
@@ -416,6 +428,7 @@ final class AnalyticsReport
     {
         $events = Event::query()
             ->published()
+            ->when($this->academicYearId !== null, fn (Builder $query) => $query->where('academic_year_id', $this->academicYearId))
             ->where('starts_at', '>', Carbon::now())
             ->orderBy('starts_at')
             ->limit(6)

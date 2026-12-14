@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AcademicYear;
 use App\Models\Registration;
 use App\Models\Student;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -27,6 +28,20 @@ new #[Title('Student Attendance')] #[Layout('layouts.app')] class extends Compon
 
     #[Url(as: 'to')]
     public string $dateTo = '';
+
+    #[Url(as: 'year')]
+    public string $academicYearFilter = '';
+
+    /**
+     * The academic years offered in the filter.
+     *
+     * @return \Illuminate\Support\Collection<int, AcademicYear>
+     */
+    #[Computed]
+    public function academicYears(): \Illuminate\Support\Collection
+    {
+        return AcademicYear::query()->orderByDesc('name')->get();
+    }
 
     public function mount(Student $student): void
     {
@@ -57,12 +72,19 @@ new #[Title('Student Attendance')] #[Layout('layouts.app')] class extends Compon
         unset($this->registrations, $this->summary);
     }
 
+    public function updatedAcademicYearFilter(): void
+    {
+        $this->resetPage();
+        unset($this->registrations, $this->summary);
+    }
+
     public function clearFilters(): void
     {
         $this->search = '';
         $this->attendanceState = '';
         $this->dateFrom = '';
         $this->dateTo = '';
+        $this->academicYearFilter = '';
         $this->resetPage();
         unset($this->registrations, $this->summary);
     }
@@ -103,7 +125,8 @@ new #[Title('Student Attendance')] #[Layout('layouts.app')] class extends Compon
             ->when($this->attendanceState === 'timed_out', fn ($query) => $query->whereNotNull('checked_out_at'))
             ->when($this->attendanceState === 'not_timed_in', fn ($query) => $query->whereNull('checked_in_at'))
             ->when($this->dateFrom !== '', fn ($query) => $query->whereDate('registered_at', '>=', $this->dateFrom))
-            ->when($this->dateTo !== '', fn ($query) => $query->whereDate('registered_at', '<=', $this->dateTo));
+            ->when($this->dateTo !== '', fn ($query) => $query->whereDate('registered_at', '<=', $this->dateTo))
+            ->when($this->academicYearFilter !== '', fn ($query) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->where('academic_year_id', (int) $this->academicYearFilter)));
     }
 }; ?>
 
@@ -120,7 +143,7 @@ new #[Title('Student Attendance')] #[Layout('layouts.app')] class extends Compon
         </div>
 
         <div class="flex flex-wrap gap-2">
-            <flux:button variant="outline" icon="arrow-down-tray" :href="route('admin.students.attendance.export', ['student' => $student, 'from' => $dateFrom ?: null, 'to' => $dateTo ?: null, 'q' => $search ?: null, 'attendance' => $attendanceState ?: null])">
+            <flux:button variant="outline" icon="arrow-down-tray" :href="route('admin.students.attendance.export', ['student' => $student, 'from' => $dateFrom ?: null, 'to' => $dateTo ?: null, 'q' => $search ?: null, 'attendance' => $attendanceState ?: null, 'year' => $academicYearFilter ?: null])">
                 {{ __('Export CSV') }}
             </flux:button>
             <flux:button variant="outline" icon="qr-code" :href="route('admin.students.qr', $student)" wire:navigate>
@@ -173,7 +196,13 @@ new #[Title('Student Attendance')] #[Layout('layouts.app')] class extends Compon
         </flux:select>
         <flux:input type="date" wire:model.live="dateFrom" :label="__('From')" class="w-full sm:w-44" />
         <flux:input type="date" wire:model.live="dateTo" :label="__('To')" class="w-full sm:w-44" />
-        @if ($search !== '' || $attendanceState !== '' || $dateFrom !== '' || $dateTo !== '')
+        <flux:select wire:model.live="academicYearFilter" :label="__('Academic year')" class="w-full sm:w-48">
+            <flux:select.option value="">{{ __('All academic years') }}</flux:select.option>
+            @foreach ($this->academicYears as $academicYear)
+                <flux:select.option :value="$academicYear->id">{{ $academicYear->label() }}</flux:select.option>
+            @endforeach
+        </flux:select>
+        @if ($search !== '' || $attendanceState !== '' || $dateFrom !== '' || $dateTo !== '' || $academicYearFilter !== '')
             <flux:button variant="ghost" wire:click="clearFilters">
                 {{ __('Clear filters') }}
             </flux:button>

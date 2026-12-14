@@ -3,6 +3,7 @@
 use App\Enums\EventRegistrationMode;
 use App\Enums\EventStatus;
 use App\Enums\UserRole;
+use App\Models\AcademicYear;
 use App\Models\AuditLog;
 use App\Models\Event;
 use App\Models\User;
@@ -55,6 +56,8 @@ new #[Title('Event details')] class extends Component
 
     public ?int $max_participants = null;
 
+    public ?int $academic_year_id = null;
+
     public string $registration_mode = EventRegistrationMode::Members->value;
 
     /**
@@ -66,6 +69,7 @@ new #[Title('Event details')] class extends Component
     {
         if ($event === null) {
             $this->organizer_id = Auth::id();
+            $this->academic_year_id = AcademicYear::query()->where('is_active', true)->value('id');
 
             return;
         }
@@ -82,6 +86,7 @@ new #[Title('Event details')] class extends Component
         $this->ends_at = $event->ends_at?->format('Y-m-d\TH:i') ?? '';
         $this->registration_deadline = $event->registration_deadline?->format('Y-m-d\TH:i') ?? '';
         $this->max_participants = $event->max_participants;
+        $this->academic_year_id = $event->academic_year_id;
 
         foreach ($this->attendanceWindowFields() as $field) {
             $this->{$field} = (string) ($event->{$field} ?? $this->{$field});
@@ -112,6 +117,20 @@ new #[Title('Event details')] class extends Component
             'afternoon_time_out_opens',
             'afternoon_time_out_closes',
         ];
+    }
+
+    /**
+     * The academic years an organizer may link the event to.
+     *
+     * @return Collection<int, AcademicYear>
+     */
+    #[Computed]
+    public function academicYears(): Collection
+    {
+        return AcademicYear::query()
+            ->orderByDesc('is_active')
+            ->orderByDesc('name')
+            ->get();
     }
 
     /**
@@ -165,6 +184,7 @@ new #[Title('Event details')] class extends Component
             'afternoon_time_out_opens' => ['required', 'date_format:H:i'],
             'afternoon_time_out_closes' => ['required', 'date_format:H:i', 'after:afternoon_time_out_opens'],
             'max_participants' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'],
             'registration_mode' => ['required', Rule::enum(EventRegistrationMode::class)],
             'organizer_id' => [
                 'required',
@@ -219,6 +239,7 @@ new #[Title('Event details')] class extends Component
                     ? Carbon::parse($validated['registration_deadline'])
                     : null,
                 'max_participants' => $validated['max_participants'] ?? null,
+                'academic_year_id' => $validated['academic_year_id'] ?? null,
                 'morning_time_in_opens' => $validated['morning_time_in_opens'],
                 'morning_time_in_closes' => $validated['morning_time_in_closes'],
                 'morning_time_out_opens' => $validated['morning_time_out_opens'],
@@ -351,6 +372,21 @@ new #[Title('Event details')] class extends Component
                         min="1"
                         :description="__('Leave blank for unlimited slots.')"
                     />
+                </div>
+
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <flux:select
+                        wire:model="academic_year_id"
+                        :label="__('Academic year')"
+                        :description="__('Attendance for this event is reported under the chosen academic year.')"
+                        :placeholder="__('No academic year')"
+                    >
+                        @foreach ($this->academicYears as $academicYear)
+                            <flux:select.option :value="$academicYear->id">
+                                {{ $academicYear->label() }}{{ $academicYear->is_active ? ' — '.__('Active') : '' }}
+                            </flux:select.option>
+                        @endforeach
+                    </flux:select>
                 </div>
 
                 @if (auth()->user()->isAdmin())

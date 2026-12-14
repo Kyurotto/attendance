@@ -17,7 +17,11 @@ class AdminAnalyticsExportController extends Controller
         abort_unless(Auth::user()->isAdmin(), 403);
 
         $period = $request->query('period');
-        $report = AnalyticsReport::forPeriod(is_string($period) ? $period : AnalyticsReport::DEFAULT_PERIOD);
+        $academicYearId = $request->integer('academic_year') ?: null;
+        $report = AnalyticsReport::forPeriod(
+            is_string($period) ? $period : AnalyticsReport::DEFAULT_PERIOD,
+            $academicYearId,
+        );
 
         $rows = $report->events();
 
@@ -46,6 +50,7 @@ class AdminAnalyticsExportController extends Controller
                 'Capacity filled %',
                 'Feedback responses',
                 'Average rating',
+                'Academic year',
             ]);
 
             foreach ($rows as $row) {
@@ -65,6 +70,7 @@ class AdminAnalyticsExportController extends Controller
                     $row['fill_rate'],
                     $row['feedback_count'],
                     $row['feedback_average'],
+                    $row['academic_year'],
                 ]);
             }
 
