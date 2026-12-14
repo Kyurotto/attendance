@@ -27,6 +27,8 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        $this->call(AcademicStructureSeeder::class);
+
         $admin = $this->user('System Administrator', 'admin@example.com', UserRole::Admin);
         $organizer = $this->user('Event Organizer', 'organizer@example.com', UserRole::Organizer);
         $officer = $this->user('Attendance Officer', 'officer@example.com', UserRole::Officer);

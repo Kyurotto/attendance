@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Models\Division;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -62,7 +63,19 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::verifyEmailView(fn () => view('pages::auth.verify-email'));
         Fortify::twoFactorChallengeView(fn () => view('pages::auth.two-factor-challenge'));
         Fortify::confirmPasswordView(fn () => view('pages::auth.confirm-password'));
-        Fortify::registerView(fn () => view('pages::auth.register'));
+        Fortify::registerView(fn () => view('pages::auth.register', [
+            'divisions' => Division::query()
+                ->where('is_active', true)
+                ->with(['programs' => fn ($query) => $query
+                    ->where('is_active', true)
+                    ->orderBy('code')
+                    ->with(['sections' => fn ($sections) => $sections
+                        ->where('is_active', true)
+                        ->orderBy('year_level')
+                        ->orderBy('name')]), ])
+                ->orderBy('name')
+                ->get(),
+        ]));
         Fortify::resetPasswordView(fn () => view('pages::auth.reset-password'));
         Fortify::requestPasswordResetLinkView(fn () => view('pages::auth.forgot-password'));
     }
