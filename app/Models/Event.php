@@ -23,6 +23,7 @@ use Illuminate\Support\Str;
 /**
  * @property int $id
  * @property int $organizer_id
+ * @property int|null $academic_year_id
  * @property string $title
  * @property string $slug
  * @property string|null $description
@@ -54,6 +55,7 @@ use Illuminate\Support\Str;
  */
 #[Fillable([
     'organizer_id',
+    'academic_year_id',
     'title',
     'slug',
     'description',
@@ -128,6 +130,16 @@ class Event extends Model
     public function organizer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'organizer_id');
+    }
+
+    /**
+     * The academic year the event belongs to, chosen by the organizer.
+     *
+     * @return BelongsTo<AcademicYear, $this>
+     */
+    public function academicYear(): BelongsTo
+    {
+        return $this->belongsTo(AcademicYear::class);
     }
 
     /**

@@ -1,13 +1,20 @@
 <?php
 
+use App\Models\AcademicYear;
 use App\Support\AnalyticsReport;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Analytics')] class extends Component {
+    #[Url(as: 'period')]
     public string $period = AnalyticsReport::DEFAULT_PERIOD;
+
+    #[Url(as: 'year')]
+    public string $academicYearFilter = '';
 
     public function mount(): void
     {
@@ -20,12 +27,33 @@ new #[Title('Analytics')] class extends Component {
     #[Computed]
     public function report(): array
     {
-        return AnalyticsReport::forPeriod($this->period)->summary();
+        return AnalyticsReport::forPeriod($this->period, $this->academicYearId())->summary();
+    }
+
+    /**
+     * The academic years offered in the filter.
+     *
+     * @return Collection<int, AcademicYear>
+     */
+    #[Computed]
+    public function academicYears(): Collection
+    {
+        return AcademicYear::query()->orderByDesc('name')->get();
     }
 
     public function updatedPeriod(): void
     {
         unset($this->report);
+    }
+
+    public function updatedAcademicYearFilter(): void
+    {
+        unset($this->report);
+    }
+
+    private function academicYearId(): ?int
+    {
+        return $this->academicYearFilter !== '' ? (int) $this->academicYearFilter : null;
     }
 }; ?>
 
@@ -44,10 +72,17 @@ new #[Title('Analytics')] class extends Component {
                 <flux:select.option value="30">{{ __('Last 30 days') }}</flux:select.option>
             </flux:select>
 
+            <flux:select wire:model.live="academicYearFilter" class="w-44" :aria-label="__('Academic year')">
+                <flux:select.option value="">{{ __('All academic years') }}</flux:select.option>
+                @foreach ($this->academicYears as $academicYear)
+                    <flux:select.option :value="$academicYear->id">{{ $academicYear->label() }}</flux:select.option>
+                @endforeach
+            </flux:select>
+
             <flux:button
                 variant="primary"
                 icon="arrow-down-tray"
-                :href="route('admin.analytics.export', ['period' => $period])"
+                :href="route('admin.analytics.export', ['period' => $period, 'academic_year' => $academicYearFilter ?: null])"
             >
                 {{ __('Export CSV') }}
             </flux:button>

@@ -15,12 +15,14 @@ class AdminStudentAttendanceExportController extends Controller
         $to = $request->date('to');
         $search = trim((string) $request->query('q', ''));
         $attendanceState = (string) $request->query('attendance', '');
+        $academicYearId = $request->integer('year') ?: null;
 
         $registrations = Registration::query()
             ->where('user_id', $student->user_id)
-            ->with(['event', 'sessionAttendance.session'])
+            ->with(['event.academicYear', 'sessionAttendance.session'])
             ->whereHas('event', fn ($query) => $query
-                ->when($search !== '', fn ($eventQuery) => $eventQuery->where('title', 'like', '%'.$search.'%')))
+                ->when($search !== '', fn ($eventQuery) => $eventQuery->where('title', 'like', '%'.$search.'%'))
+                ->when($academicYearId !== null, fn ($eventQuery) => $eventQuery->where('academic_year_id', $academicYearId)))
             ->when($attendanceState === 'timed_in', fn ($query) => $query->whereNotNull('checked_in_at')->whereNull('checked_out_at'))
             ->when($attendanceState === 'timed_out', fn ($query) => $query->whereNotNull('checked_out_at'))
             ->when($attendanceState === 'not_timed_in', fn ($query) => $query->whereNull('checked_in_at'))
@@ -52,6 +54,7 @@ class AdminStudentAttendanceExportController extends Controller
                 'Session',
                 'Session time in',
                 'Session time out',
+                'Academic year',
             ]);
 
             foreach ($registrations as $registration) {
@@ -72,6 +75,7 @@ class AdminStudentAttendanceExportController extends Controller
                         '',
                         '',
                         '',
+                        $registration->event->academicYear?->label(),
                     ]);
 
                     continue;
@@ -92,6 +96,7 @@ class AdminStudentAttendanceExportController extends Controller
                         $attendance->session?->title,
                         $attendance->checked_in_at?->toDateTimeString(),
                         $attendance->checked_out_at?->toDateTimeString(),
+                        $registration->event->academicYear?->label(),
                     ]);
                 }
             }
