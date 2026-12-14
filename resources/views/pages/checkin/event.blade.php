@@ -211,6 +211,7 @@ new #[Title('Event check-in')] class extends Component {
 
         $window = $this->event->openAttendanceWindow(type: 'in');
         $isLate = false;
+        $isFallback = false;
 
         if ($window === null) {
             // A student who misses the time in window may still time in while
@@ -223,11 +224,26 @@ new #[Title('Event check-in')] class extends Component {
                 ? $this->event->openAttendanceWindow()
                 : $this->lateTimeInWindow();
 
+            // If late window points to a period that already has a completed
+            // entry, don't use it — guide to the next time-in window instead.
+            if ($window !== null && $window['type'] === 'in') {
+                $completed = $registration->attendanceEntries()
+                    ->where('event_id', $this->event->id)
+                    ->where('period', $window['period'])
+                    ->whereNotNull('timed_out_at')
+                    ->exists();
+
+                if ($completed) {
+                    $window = null;
+                }
+            }
+
             $isLate = $window !== null && $window['type'] === 'in';
 
             // Fall back to an open time out window so the duplicate checks
             // below can still explain what happened.
             $window ??= $this->event->openAttendanceWindow();
+            $isFallback = $window !== null && $window['type'] !== 'in';
         }
 
         if ($window === null) {
@@ -241,7 +257,9 @@ new #[Title('Event check-in')] class extends Component {
             ->where('period', $window['period'])
             ->first();
 
-        if ($existing?->isTimedOut()) {
+        // Only block on "already timed out" if we're actually trying to time IN
+        // for this period (not a fallback to a time-out window for error messaging).
+        if (! $isFallback && $existing?->isTimedOut()) {
             $this->already(__('You already timed in and out for the :period. Ask the officer if you need to fix this.', [
                 'period' => $existing->periodLabel(),
             ]));
@@ -270,6 +288,25 @@ new #[Title('Event check-in')] class extends Component {
                 $this->timedOut(__('You timed out at :time.', [
                     'time' => $now->format('g:i A'),
                 ]));
+
+                return;
+            }
+
+            // The clock is inside a time out window.
+            // If this period is already completed:
+            // - If we're still in that period's time-out window → "Already timed out"
+            // - If that time-out window has closed → guide to next time-in window
+            if ($existing?->isTimedOut()) {
+                $outWindow = $this->event->openAttendanceWindow(now(), 'out');
+                if ($outWindow !== null && $outWindow['period'] === $window['period']) {
+                    // Still in the time-out window for this period
+                    $this->already(__('You already timed in and out for the :period. Ask the officer if you need to fix this.', [
+                        'period' => $existing->periodLabel(),
+                    ]));
+                } else {
+                    // Time-out window for this period has closed
+                    $this->deny($this->eventWindowMessage('in'));
+                }
 
                 return;
             }
