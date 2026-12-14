@@ -18,7 +18,7 @@ class MyAttendanceExportController extends Controller
 
         $registrations = Registration::query()
             ->where('user_id', Auth::id())
-            ->with(['event', 'sessionAttendance.session'])
+            ->with(['event', 'attendanceEntries', 'sessionAttendance.session'])
             ->whereHas('event', fn ($query) => $query
                 ->when($search !== '', fn ($eventQuery) => $eventQuery->where('title', 'like', '%'.$search.'%')))
             ->when($attendanceState === 'timed_in', fn ($query) => $query->whereNotNull('checked_in_at')->whereNull('checked_out_at'))
@@ -44,8 +44,10 @@ class MyAttendanceExportController extends Controller
                 'Venue',
                 'Status',
                 'Registered at',
-                'Time in',
-                'Time out',
+                'Morning in',
+                'Morning out',
+                'Afternoon in',
+                'Afternoon out',
                 'Method',
                 'Session',
                 'Session time in',
@@ -54,6 +56,9 @@ class MyAttendanceExportController extends Controller
 
             foreach ($registrations as $registration) {
                 $sessions = $registration->sessionAttendance->sortBy(fn ($a) => $a->session?->starts_at)->values();
+                $entries = $registration->attendanceEntries->keyBy('period');
+                $morningEntry = $entries->get('morning');
+                $afternoonEntry = $entries->get('afternoon');
 
                 if ($sessions->isEmpty()) {
                     fputcsv($handle, [
@@ -62,8 +67,10 @@ class MyAttendanceExportController extends Controller
                         $registration->event->venue,
                         $registration->status->label(),
                         $registration->registered_at?->toDateTimeString(),
-                        $registration->checked_in_at?->toDateTimeString(),
-                        $registration->checked_out_at?->toDateTimeString(),
+                        $morningEntry?->timed_in_at?->toDateTimeString(),
+                        $morningEntry?->timed_out_at?->toDateTimeString(),
+                        $afternoonEntry?->timed_in_at?->toDateTimeString(),
+                        $afternoonEntry?->timed_out_at?->toDateTimeString(),
                         $registration->check_in_method,
                         '',
                         '',
@@ -80,8 +87,10 @@ class MyAttendanceExportController extends Controller
                         $registration->event->venue,
                         $registration->status->label(),
                         $registration->registered_at?->toDateTimeString(),
-                        $registration->checked_in_at?->toDateTimeString(),
-                        $registration->checked_out_at?->toDateTimeString(),
+                        $morningEntry?->timed_in_at?->toDateTimeString(),
+                        $morningEntry?->timed_out_at?->toDateTimeString(),
+                        $afternoonEntry?->timed_in_at?->toDateTimeString(),
+                        $afternoonEntry?->timed_out_at?->toDateTimeString(),
                         $registration->check_in_method,
                         $attendance->session?->title,
                         $attendance->checked_in_at?->toDateTimeString(),
