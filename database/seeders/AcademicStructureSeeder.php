@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\AcademicYear;
 use App\Models\Division;
 use App\Models\Program;
 use App\Models\Section;
@@ -105,6 +106,18 @@ class AcademicStructureSeeder extends Seeder
 
     public function run(): void
     {
+        $startYear = (int) now()->format('Y');
+
+        foreach ([
+            ['name' => ($startYear - 1).'-'.$startYear, 'semester' => '2nd', 'is_active' => false],
+            ['name' => $startYear.'-'.($startYear + 1), 'semester' => '1st', 'is_active' => true],
+        ] as $academicYear) {
+            AcademicYear::query()->updateOrCreate(
+                ['name' => $academicYear['name'], 'semester' => $academicYear['semester']],
+                ['is_active' => $academicYear['is_active']],
+            );
+        }
+
         foreach (self::PROGRAMS as $code => [$divisionCode, $name]) {
             $division = Division::query()->firstOrCreate(
                 ['code' => $divisionCode],

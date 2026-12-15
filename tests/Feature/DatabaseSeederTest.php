@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicYear;
 use App\Models\Department;
 use App\Models\Event;
 use App\Models\EventFeedback;
@@ -21,6 +22,8 @@ class DatabaseSeederTest extends TestCase
         $this->seed();
 
         $this->assertDatabaseCount('departments', 3);
+        $this->assertDatabaseCount('academic_years', 2);
+        $this->assertTrue(AcademicYear::query()->where('is_active', true)->exists());
         $this->assertSame(5, Student::query()->count());
         $this->assertSame(5, Event::query()->count());
         $this->assertSame(15, Registration::query()->count());
