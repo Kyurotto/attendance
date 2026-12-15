@@ -555,23 +555,6 @@ new #[Title('Event check-in')] class extends Component {
                     <flux:text>{{ $session->title }}</flux:text>
                 </div>
             @endif
-
-            <div>
-                <flux:text size="sm">{{ __('Check-in window') }}</flux:text>
-                @if ($session !== null)
-                    <flux:text>
-                        {{ $session->checkInOpensAt()->format('g:i A') }} – {{ $session->checkInClosesAt()->format('g:i A') }}
-                    </flux:text>
-                @else
-                    <div class="space-y-1">
-                        @foreach ($event->attendanceWindows() as $window)
-                            <flux:text wire:key="window-{{ $window['period'] }}-{{ $window['type'] }}">
-                                {{ $window['label'] }}: {{ $window['opens']->format('g:i A') }} – {{ $window['closes']->format('g:i A') }}
-                            </flux:text>
-                        @endforeach
-                    </div>
-                @endif
-            </div>
         </div>
 
         <div class="flex flex-wrap gap-2">

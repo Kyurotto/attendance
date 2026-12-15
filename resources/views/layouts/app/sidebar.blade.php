@@ -42,13 +42,15 @@
                         {{ __('Calendar') }}
                     </flux:sidebar.item>
 
-                    <flux:sidebar.item icon="qr-code" :href="route('registrations.index')" :current="request()->routeIs('registrations.*')" wire:navigate>
-                        {{ __('My registrations') }}
-                    </flux:sidebar.item>
+                    @if (! auth()->user()->canManageEvents())
+                        <flux:sidebar.item icon="qr-code" :href="route('registrations.index')" :current="request()->routeIs('registrations.*')" wire:navigate>
+                            {{ __('My registrations') }}
+                        </flux:sidebar.item>
 
-                    <flux:sidebar.item icon="clock" :href="route('attendance.index')" :current="request()->routeIs('attendance.*')" wire:navigate>
-                        {{ __('My attendance') }}
-                    </flux:sidebar.item>
+                        <flux:sidebar.item icon="clock" :href="route('attendance.index')" :current="request()->routeIs('attendance.*')" wire:navigate>
+                            {{ __('My attendance') }}
+                        </flux:sidebar.item>
+                    @endif
 
                     @if (auth()->user()->canManageEvents())
                         <flux:sidebar.item
