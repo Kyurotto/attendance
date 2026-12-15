@@ -29,6 +29,14 @@ class Division extends Model
     }
 
     /**
+     * @return HasMany<Program, $this>
+     */
+    public function programs(): HasMany
+    {
+        return $this->hasMany(Program::class);
+    }
+
+    /**
      * @return HasMany<Department, $this>
      */
     public function departments(): HasMany

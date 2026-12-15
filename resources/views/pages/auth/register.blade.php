@@ -5,7 +5,7 @@
         <!-- Session Status -->
         <x-auth-session-status class="text-center" :status="session('status')" />
 
-        <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-6">
+        <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-4">
             @csrf
             <!-- Name -->
             <flux:input
@@ -18,6 +18,28 @@
                 autocomplete="name"
                 :placeholder="__('Full name')"
             />
+
+            <!-- Student number -->
+            <flux:input
+                name="student_no"
+                :label="__('Student number')"
+                :value="old('student_no')"
+                type="text"
+                required
+                autocomplete="off"
+                placeholder="2026-00001"
+            />
+
+            <!-- Division, program and section, so admins know College or SHS at a glance -->
+            <flux:select name="division_id" id="division_id" :label="__('Division')" :placeholder="__('Select division')" required>
+                @foreach ($divisions as $division)
+                    <flux:select.option :value="$division->id">{{ $division->name }}</flux:select.option>
+                @endforeach
+            </flux:select>
+
+            <flux:select name="program_id" id="program_id" :label="__('Program / strand')" :placeholder="__('Select program or strand')" required disabled></flux:select>
+
+            <flux:select name="section_id" id="section_id" :label="__('Section')" :placeholder="__('Select section')" required disabled></flux:select>
 
             <!-- Email Address -->
             <flux:input
@@ -66,4 +88,84 @@
             <flux:link :href="route('login')" wire:navigate>{{ __('Log in') }}</flux:link>
         </div>
     </div>
+
+    <script>
+        // Filter the program and section lists by the chosen division, without a round trip.
+        const academic = @js($divisions->map(fn ($division) => [
+            'id' => (string) $division->id,
+            'programs' => $division->programs->map(fn ($program) => [
+                'id' => (string) $program->id,
+                'code' => $program->code,
+                'sections' => $program->sections->map(fn ($section) => [
+                    'id' => (string) $section->id,
+                    'name' => $section->name,
+                ])->all(),
+            ])->all(),
+        ])->all());
+
+        const previous = {
+            division: @js((string) old('division_id')),
+            program: @js((string) old('program_id')),
+            section: @js((string) old('section_id')),
+        };
+
+        const divisionSelect = document.getElementById('division_id');
+        const programSelect = document.getElementById('program_id');
+        const sectionSelect = document.getElementById('section_id');
+
+        const refill = (select, items) => {
+            [...select.options].forEach((option) => {
+                if (option.value !== '') {
+                    option.remove();
+                }
+            });
+
+            items.forEach(([value, label]) => select.add(new Option(label, value)));
+        };
+
+        const findDivision = () => academic.find((item) => item.id === divisionSelect.value) ?? null;
+
+        const findProgram = () => {
+            const division = findDivision();
+
+            return division ? division.programs.find((item) => item.id === programSelect.value) ?? null : null;
+        };
+
+        const fillPrograms = () => {
+            const division = findDivision();
+
+            refill(programSelect, division ? division.programs.map((program) => [program.id, program.code]) : []);
+            programSelect.disabled = division === null;
+        };
+
+        const fillSections = () => {
+            const program = findProgram();
+
+            refill(sectionSelect, program ? program.sections.map((section) => [section.id, section.name]) : []);
+            sectionSelect.disabled = program === null;
+        };
+
+        divisionSelect.addEventListener('change', () => {
+            fillPrograms();
+            fillSections();
+        });
+
+        programSelect.addEventListener('change', fillSections);
+
+        if (previous.division !== '') {
+            divisionSelect.value = previous.division;
+        }
+
+        fillPrograms();
+
+        if (previous.program !== '') {
+            programSelect.value = previous.program;
+        }
+
+        fillSections();
+
+        if (previous.section !== '') {
+            sectionSelect.value = previous.section;
+        }
+    </script>
 </x-layouts::auth>
