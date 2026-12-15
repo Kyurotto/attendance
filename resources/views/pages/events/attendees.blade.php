@@ -830,6 +830,7 @@ new #[Title('Attendees')] class extends Component {
     public function manualTimeOut(int $registrationId): void
     {
         abort_unless($this->event->canManageAttendance(Auth::user()), 403);
+        abort_unless(Auth::user()?->isAdmin() || $this->event->organizer_id === Auth::id(), 403);
 
         if (! CheckInThrottle::manual(Auth::user())) {
             Flux::toast(variant: 'danger', text: __('Too many check-in attempts. Wait a minute and try again.'));
@@ -1048,7 +1049,7 @@ new #[Title('Attendees')] class extends Component {
                 {{ __('Export CSV') }}
             </flux:button>
 
-            @if (auth()->user()?->isAdmin())
+            @if ($event->canManageAttendance(auth()->user()))
                 <flux:modal.trigger name="scan-attendee">
                     <flux:button variant="primary" icon="qr-code">{{ __('Scan QR') }}</flux:button>
                 </flux:modal.trigger>
@@ -1179,24 +1180,11 @@ new #[Title('Attendees')] class extends Component {
                         {{ __('Clear filters') }}
                     </flux:button>
                 @endif
-
-                @if (($pendingTimeOut = $this->pendingTimeOutCount()) > 0)
-                    <flux:button
-                        variant="outline"
-                        icon="arrow-right-end-on-rectangle"
-                        wire:click="markAllTimedOut"
-                        wire:confirm="{{ __('Mark all checked-in attendees as timed out for the current event/session?') }}"
-                        class="w-full sm:w-auto"
-                    >
-                        {{ __('Time out all (:count)', ['count' => $pendingTimeOut]) }}
-                    </flux:button>
-                @endif
             </div>
 
             <flux:table>
                 <flux:table.columns>
                     <flux:table.column>{{ __('Attendee') }}</flux:table.column>
-                    <flux:table.column>{{ __('Status') }}</flux:table.column>
                     @if ($this->sessions->isNotEmpty())
                         <flux:table.column>{{ __('Sessions') }}</flux:table.column>
                     @endif
@@ -1233,6 +1221,7 @@ new #[Title('Attendees')] class extends Component {
                             $canTimeOut = $this->selectedSession !== null
                                 ? ($selectedAttendance !== null && $selectedAttendance->checked_out_at === null)
                                 : $hasOpenEntry;
+                            $canManageTimeOut = auth()->user()?->isAdmin() || $event->organizer_id === auth()->id();
                             $canTimeIn = ! $hasOpenEntry && $entries->count() < 2;
                         @endphp
 
@@ -1252,12 +1241,6 @@ new #[Title('Attendees')] class extends Component {
                                         @endif
                                     </flux:text>
                                 </div>
-                            </flux:table.cell>
-
-                            <flux:table.cell>
-                                <flux:badge :color="$registration->status->color()" size="sm">
-                                    {{ $registration->status->label() }}
-                                </flux:badge>
                             </flux:table.cell>
 
                             @if ($this->sessions->isNotEmpty())
@@ -1337,47 +1320,33 @@ new #[Title('Attendees')] class extends Component {
 
                             <flux:table.cell class="text-end">
                                 <div class="flex flex-wrap justify-end gap-2">
-                                    @if (auth()->user()?->isAdmin() && $registration->user->student)
+                                    @if ((auth()->user()?->isAdmin() || $event->organizer_id === auth()->id()) && $registration->user->student)
                                         <flux:button size="sm" variant="ghost" icon="clock" :href="route('admin.students.attendance', $registration->user->student)" wire:navigate>
                                             {{ __('History') }}
                                         </flux:button>
                                     @endif
 
-                                    @if ($registration->isPending())
-                                        <flux:button size="sm" variant="primary" wire:click="approve({{ $registration->id }})">
-                                            {{ __('Approve') }}
+                                    @if (auth()->user()?->hasRole(\App\Enums\UserRole::Officer) && $registration->user->student)
+                                        <flux:button size="sm" variant="ghost" icon="clock" :href="route('admin.students.attendance', $registration->user->student)" wire:navigate>
+                                            {{ __('History') }}
                                         </flux:button>
+                                    @endif
 
-                                        <flux:button size="sm" variant="ghost" wire:click="openReject({{ $registration->id }})">
-                                            {{ __('Reject') }}
-                                        </flux:button>
-                                    @elseif ($registration->isWaitlisted())
+                                    @if ($registration->isWaitlisted())
                                         <flux:button size="sm" variant="primary" wire:click="promote({{ $registration->id }})">
                                             {{ __('Promote') }}
                                         </flux:button>
-                                    @elseif (auth()->user()?->isAdmin() && $this->sessions->isNotEmpty() && $this->selectedSession !== null && ! $attendedSelected)
-                                        <flux:button
-                                            size="sm"
-                                            :variant="$sessionOpen ? 'primary' : 'ghost'"
-                                            wire:click="manualCheckIn({{ $registration->id }})"
-                                        >
-                                            {{ $sessionOpen ? __('Check in') : __('Check in (override)') }}
+                                    @elseif ($canManageTimeOut && $this->sessions->isNotEmpty() && $this->selectedSession !== null && $canTimeOut)
+                                        <flux:button size="sm" variant="primary" wire:click="manualTimeOut({{ $registration->id }})">
+                                            {{ __('Time out') }}
                                         </flux:button>
-                                    @elseif ($this->sessions->isNotEmpty() && $this->selectedSession !== null && $canTimeOut)
+                                    @elseif ($canManageTimeOut && $this->sessions->isEmpty() && $canTimeOut)
                                         <flux:button size="sm" variant="primary" wire:click="manualTimeOut({{ $registration->id }})">
                                             {{ __('Time out') }}
                                         </flux:button>
                                     @elseif ($completedSessions && $event->hasEnded())
                                         <flux:button size="sm" variant="ghost" icon="arrow-down-tray" :href="route('certificates.download', $registration)">
                                             {{ __('Certificate') }}
-                                        </flux:button>
-                                    @elseif ($this->sessions->isEmpty() && $canTimeOut)
-                                        <flux:button size="sm" variant="primary" wire:click="manualTimeOut({{ $registration->id }})">
-                                            {{ __('Time out') }}
-                                        </flux:button>
-                                    @elseif (auth()->user()?->isAdmin() && $this->sessions->isEmpty() && $canTimeIn && $registration->isActive())
-                                        <flux:button size="sm" wire:click="manualCheckIn({{ $registration->id }})">
-                                            {{ __('Check in') }}
                                         </flux:button>
                                     @endif
                                 </div>

@@ -7,13 +7,10 @@ use App\Models\AcademicYear;
 use App\Models\AuditLog;
 use App\Models\Event;
 use App\Models\User;
-use App\Notifications\EventUpdated;
-use Flux\Flux;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -214,20 +211,14 @@ new #[Title('Event details')] class extends Component
 
         $validated = $this->validate();
 
-        // Determine the new status:
-        // - If submitting for approval: Pending
-        // - If already Published and just saving edits: stays Published
-        // - Otherwise: Draft
-        $isEditingPublished = $this->event !== null && $this->event->status === EventStatus::Published;
-        $status = $submit
-            ? EventStatus::Pending
-            : ($isEditingPublished ? EventStatus::Published : EventStatus::Draft);
+        // Published events stay published on edit: organizers and admins never
+        // need to resubmit them for approval.
+        $wasPublished = $this->event !== null && $this->event->status === EventStatus::Published;
+        $status = $wasPublished
+            ? EventStatus::Published
+            : ($submit ? EventStatus::Pending : EventStatus::Draft);
 
-        // Check if this is an update to an already-published event that stays published
-        $wasPublished = $isEditingPublished;
-        $staysPublished = ! $submit && $status === EventStatus::Published;
-
-        DB::transaction(function () use ($validated, $submit, $status, $wasPublished, $staysPublished): void {
+        DB::transaction(function () use ($validated, $submit, $status, $wasPublished): void {
             $attributes = [
                 'organizer_id' => $validated['organizer_id'],
                 'title' => $validated['title'],
@@ -249,7 +240,9 @@ new #[Title('Event details')] class extends Component
                 'afternoon_time_out_opens' => $validated['afternoon_time_out_opens'],
                 'afternoon_time_out_closes' => $validated['afternoon_time_out_closes'],
                 'status' => $status,
-                'submitted_at' => $submit ? Carbon::now() : null,
+                'submitted_at' => $wasPublished
+                    ? $this->event->submitted_at
+                    : ($submit ? Carbon::now() : null),
             ];
 
             $mode = EventRegistrationMode::from($validated['registration_mode']);
@@ -260,7 +253,7 @@ new #[Title('Event details')] class extends Component
                 $attributes['public_token'] = $this->event?->public_token ?? Event::generatePublicToken();
             }
 
-            if ($submit) {
+            if ($submit && ! $wasPublished) {
                 $attributes['rejection_reason'] = null;
                 $attributes['approved_by'] = null;
                 $attributes['approved_at'] = null;
@@ -283,32 +276,23 @@ new #[Title('Event details')] class extends Component
             $event->officers()->sync($validated['officer_ids'] ?? []);
 
             AuditLog::record(
-                $submit ? 'event.submitted' : ($this->event === null ? 'event.created' : 'event.updated'),
-                $submit
+                $submit && ! $wasPublished
+                    ? 'event.submitted'
+                    : ($this->event === null ? 'event.created' : 'event.updated'),
+                $submit && ! $wasPublished
                     ? "Submitted event {$event->title} for approval."
                     : "Saved event {$event->title}.",
                 $event,
             );
-
-            // Notify students if a published event was updated and stays published
-            if ($wasPublished && $staysPublished && $event->status === EventStatus::Published) {
-                $students = User::query()
-                    ->where('role', UserRole::Student)
-                    ->where('is_active', true)
-                    ->get();
-
-                if ($students->isNotEmpty()) {
-                    Notification::send($students, new EventUpdated($event));
-                }
-            }
         });
 
-        Flux::toast(
-            variant: 'success',
-            text: $submit ? __('Event submitted for approval.') : __('Event saved as draft.'),
-        );
+        // Full reload so the events list always reflects the edit (SPA navigation
+        // can restore a cached copy of the list page).
+        session()->flash('event_saved', $wasPublished
+            ? __('Event changes saved and published.')
+            : ($submit ? __('Event submitted for approval.') : __('Event saved as draft.')));
 
-        $this->redirectRoute('events.index', navigate: true);
+        $this->redirectRoute('events.index');
     }
 
     /**
@@ -339,7 +323,11 @@ new #[Title('Event details')] class extends Component
             {{ $this->isEditing() ? __('Edit event') : __('New event') }}
         </flux:heading>
         <flux:subheading>
-            {{ __('Save a draft while you prepare, then submit it for administrator approval.') }}
+            @if ($this->isEditing() && $event?->status === EventStatus::Published)
+                {{ __('Changes to a published event go live immediately. No administrator approval is needed.') }}
+            @else
+                {{ __('Save a draft while you prepare, then submit it for administrator approval.') }}
+            @endif
         </flux:subheading>
     </div>
 
@@ -461,13 +449,19 @@ new #[Title('Event details')] class extends Component
                 {{ __('Cancel') }}
             </flux:button>
 
-            <flux:button type="submit" variant="filled">
-                {{ __('Save draft') }}
-            </flux:button>
+            @if ($this->isEditing() && $event?->status === EventStatus::Published)
+                <flux:button type="submit" variant="primary">
+                    {{ __('Save changes') }}
+                </flux:button>
+            @else
+                <flux:button type="submit" variant="filled">
+                    {{ __('Save draft') }}
+                </flux:button>
 
-            <flux:button variant="primary" wire:click="save(true)" wire:loading.attr="disabled">
-                {{ __('Submit for approval') }}
-            </flux:button>
+                <flux:button variant="primary" wire:click="save(true)" wire:loading.attr="disabled">
+                    {{ __('Submit for approval') }}
+                </flux:button>
+            @endif
         </div>
     </form>
 </div>

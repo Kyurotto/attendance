@@ -12,6 +12,13 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Events')] class extends Component {
+    public function mount(): void
+    {
+        if ($message = session('event_saved')) {
+            Flux::toast(variant: 'success', text: $message);
+        }
+    }
+
     /**
      * The events the current user may manage.
      *

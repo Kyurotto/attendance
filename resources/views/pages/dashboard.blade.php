@@ -107,54 +107,95 @@ new #[Title('Dashboard')] class extends Component {
     <section class="space-y-4">
         <flux:heading level="2">{{ __('Upcoming events') }}</flux:heading>
 
-        <flux:table>
-            <flux:table.columns>
-                <flux:table.column>{{ __('Event') }}</flux:table.column>
-                <flux:table.column>{{ __('Starts') }}</flux:table.column>
-                <flux:table.column>{{ __('Venue') }}</flux:table.column>
-                <flux:table.column>{{ __('Registered') }}</flux:table.column>
-                <flux:table.column />
-            </flux:table.columns>
+        {{-- Cards on small screens, table on larger screens. --}}
+        <div class="space-y-3 md:hidden">
+            @forelse ($this->upcomingEvents as $event)
+                <div wire:key="upcoming-mobile-{{ $event->id }}" class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-medium">{{ $event->title }}</span>
 
-            <flux:table.rows>
-                @forelse ($this->upcomingEvents as $event)
-                    <flux:table.row :key="$event->id">
-                        <flux:table.cell>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="font-medium">{{ $event->title }}</span>
+                        @php($registration = $event->registrations->first())
 
-                                @php($registration = $event->registrations->first())
+                        @if ($registration && ! auth()->user()->hasRole(UserRole::Student))
+                            <flux:badge :color="$registration->status->color()" size="sm">
+                                {{ $registration->status->label() }}
+                            </flux:badge>
+                        @endif
+                    </div>
 
-                                @if ($registration)
-                                    <flux:badge :color="$registration->status->color()" size="sm">
-                                        {{ $registration->status->label() }}
-                                    </flux:badge>
+                    <div class="mt-3 space-y-1 text-sm text-zinc-500 dark:text-zinc-400">
+                        <div>{{ $event->starts_at->format('M j, Y g:i A') }}</div>
+                        <div>{{ $event->venue }}</div>
+                        <div>{{ __('Registered') }}: {{ $event->registered_count }}</div>
+                    </div>
+
+                    <div class="mt-4">
+                        @if ($event->canManageAttendance(auth()->user()))
+                            <flux:button size="sm" icon="qr-code" :href="route('events.attendees', $event)" wire:navigate>
+                                {{ __('Attendees') }}
+                            </flux:button>
+                        @else
+                            <flux:button size="sm" variant="ghost" :href="route('events.show', $event)" wire:navigate>
+                                {{ __('View') }}
+                            </flux:button>
+                        @endif
+                    </div>
+                </div>
+            @empty
+                <flux:text>{{ __('No published events are scheduled yet.') }}</flux:text>
+            @endforelse
+        </div>
+
+        <div class="hidden md:block">
+            <flux:table>
+                <flux:table.columns>
+                    <flux:table.column>{{ __('Event') }}</flux:table.column>
+                    <flux:table.column>{{ __('Starts') }}</flux:table.column>
+                    <flux:table.column>{{ __('Venue') }}</flux:table.column>
+                    <flux:table.column>{{ __('Registered') }}</flux:table.column>
+                    <flux:table.column />
+                </flux:table.columns>
+
+                <flux:table.rows>
+                    @forelse ($this->upcomingEvents as $event)
+                        <flux:table.row :key="$event->id">
+                            <flux:table.cell>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-medium">{{ $event->title }}</span>
+
+                                    @php($registration = $event->registrations->first())
+
+                                    @if ($registration && ! auth()->user()->hasRole(UserRole::Student))
+                                        <flux:badge :color="$registration->status->color()" size="sm">
+                                            {{ $registration->status->label() }}
+                                        </flux:badge>
+                                    @endif
+                                </div>
+                            </flux:table.cell>
+                            <flux:table.cell>{{ $event->starts_at->format('M j, Y g:i A') }}</flux:table.cell>
+                            <flux:table.cell>{{ $event->venue }}</flux:table.cell>
+                            <flux:table.cell>{{ $event->registered_count }}</flux:table.cell>
+                            <flux:table.cell class="text-end">
+                                @if ($event->canManageAttendance(auth()->user()))
+                                    <flux:button size="sm" icon="qr-code" :href="route('events.attendees', $event)" wire:navigate>
+                                        {{ __('Attendees') }}
+                                    </flux:button>
+                                @else
+                                    <flux:button size="sm" variant="ghost" :href="route('events.show', $event)" wire:navigate>
+                                        {{ __('View') }}
+                                    </flux:button>
                                 @endif
-                            </div>
-                        </flux:table.cell>
-                        <flux:table.cell>{{ $event->starts_at->format('M j, Y g:i A') }}</flux:table.cell>
-                        <flux:table.cell>{{ $event->venue }}</flux:table.cell>
-                        <flux:table.cell>{{ $event->registered_count }}</flux:table.cell>
-                        <flux:table.cell class="text-end">
-                            @if ($event->canManageAttendance(auth()->user()))
-                                <flux:button size="sm" icon="qr-code" :href="route('events.attendees', $event)" wire:navigate>
-                                    {{ __('Attendees') }}
-                                </flux:button>
-                            @else
-                                <flux:button size="sm" variant="ghost" :href="route('events.show', $event)" wire:navigate>
-                                    {{ __('View') }}
-                                </flux:button>
-                            @endif
-                        </flux:table.cell>
-                    </flux:table.row>
-                @empty
-                    <flux:table.row>
-                        <flux:table.cell colspan="5">
-                            <flux:text>{{ __('No published events are scheduled yet.') }}</flux:text>
-                        </flux:table.cell>
-                    </flux:table.row>
-                @endforelse
-            </flux:table.rows>
-        </flux:table>
+                            </flux:table.cell>
+                        </flux:table.row>
+                    @empty
+                        <flux:table.row>
+                            <flux:table.cell colspan="5">
+                                <flux:text>{{ __('No published events are scheduled yet.') }}</flux:text>
+                            </flux:table.cell>
+                        </flux:table.row>
+                    @endforelse
+                </flux:table.rows>
+            </flux:table>
+        </div>
     </section>
 </div>
