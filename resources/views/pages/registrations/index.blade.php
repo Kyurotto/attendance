@@ -30,7 +30,7 @@ new #[Title('My registrations')] class extends Component {
     <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
             <flux:heading level="1">{{ __('My registrations') }}</flux:heading>
-            <flux:subheading>{{ __('Your QR tickets for every event you signed up for.') }}</flux:subheading>
+            <flux:subheading>{{ __('Events you signed up for. Scan the venue QR to check in.') }}</flux:subheading>
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -53,18 +53,12 @@ new #[Title('My registrations')] class extends Component {
                         <flux:text size="sm">{{ $registration->event->starts_at->format('D, M j, Y g:i A') }}</flux:text>
                         <flux:text size="sm">{{ $registration->event->venue }}</flux:text>
                     </div>
-
-                    <flux:badge :color="$registration->status->color()" size="sm">
-                        {{ $registration->status->label() }}
-                    </flux:badge>
                 </div>
 
                 @if ($registration->status === \App\Enums\RegistrationStatus::Registered)
-                    <div class="rounded-lg bg-white p-3 ring-1 ring-zinc-200">
-                        <div class="mx-auto w-full max-w-[140px]">
-                            {!! \App\Support\QrCode::svg($registration->qrUrl(), 140, 1) !!}
-                        </div>
-                    </div>
+                    <flux:button variant="primary" icon="camera" class="w-full" :href="route('events.scan', $registration->event)" wire:navigate>
+                        {{ __('Scan QR code') }}
+                    </flux:button>
                 @elseif ($registration->isCheckedIn())
                     <flux:callout variant="success" icon="check-circle">
                         <flux:callout.text>
@@ -109,7 +103,7 @@ new #[Title('My registrations')] class extends Component {
         @empty
             <div class="col-span-full rounded-xl border border-dashed border-zinc-300 p-10 text-center dark:border-zinc-700">
                 <flux:heading level="2">{{ __('No registrations yet') }}</flux:heading>
-                <flux:text class="mt-1">{{ __('Events you register for will appear here with their QR ticket.') }}</flux:text>
+                <flux:text class="mt-1">{{ __('Events you sign up for will appear here.') }}</flux:text>
 
                 <flux:button class="mt-4" variant="primary" :href="route('events.browse')" wire:navigate>
                     {{ __('Browse events') }}

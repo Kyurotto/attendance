@@ -471,7 +471,7 @@ new #[Title('Event details')] class extends Component {
             <div class="rounded-xl border border-zinc-200 p-5 dark:border-zinc-700">
                 @if ($registration === null || in_array($registration->status, [RegistrationStatus::Cancelled, RegistrationStatus::Rejected], true))
                     <div class="space-y-4">
-                        <flux:heading level="2">{{ __('Registration') }}</flux:heading>
+                        <flux:heading level="2">{{ __('Check in') }}</flux:heading>
 
                         @if ($registration?->status === RegistrationStatus::Rejected)
                             <flux:callout variant="danger" icon="x-circle">
@@ -483,11 +483,11 @@ new #[Title('Event details')] class extends Component {
 
                         @if ($event->registrationIsOpen())
                             <flux:text size="sm">
-                                {{ __('Register to reserve a slot and receive a personal QR ticket for check-in.') }}
+                                {{ __('Scan the QR code shown at the venue to check in. No signup needed.') }}
                             </flux:text>
 
-                            <flux:button variant="primary" class="w-full" wire:click="register">
-                                {{ $event->hasCapacity() ? __('Register for this event') : __('Join the waitlist') }}
+                            <flux:button variant="primary" class="w-full" icon="camera" :href="route('events.scan', $event)" wire:navigate>
+                                {{ __('Scan QR code') }}
                             </flux:button>
                         @else
                             <flux:callout variant="warning" icon="lock-closed">
@@ -543,22 +543,7 @@ new #[Title('Event details')] class extends Component {
                     </div>
                 @else
                     <div class="space-y-4">
-                        <div class="flex items-center justify-between gap-2">
-                            <flux:heading level="2">{{ __('Your ticket') }}</flux:heading>
-                            <flux:badge :color="$registration->status->color()" size="sm">
-                                {{ $registration->status->label() }}
-                            </flux:badge>
-                        </div>
-
-                        <div class="rounded-lg bg-white p-4 ring-1 ring-zinc-200">
-                            <div class="mx-auto w-full max-w-[220px]">
-                                {!! \App\Support\QrCode::svg($registration->qrUrl(), 220) !!}
-                            </div>
-                        </div>
-
-                        <flux:text size="sm" class="text-center">
-                            {{ __('Show this QR to an attendance officer at the door.') }}
-                        </flux:text>
+                        <flux:heading level="2">{{ __('Check in') }}</flux:heading>
 
                         @if (! $event->hasEnded() || $event->hasRemainingAttendanceWindow())
                             <div x-data="ticketScanner()" class="space-y-2">

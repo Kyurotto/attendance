@@ -1048,9 +1048,11 @@ new #[Title('Attendees')] class extends Component {
                 {{ __('Export CSV') }}
             </flux:button>
 
-            <flux:modal.trigger name="scan-attendee">
-                <flux:button variant="primary" icon="qr-code">{{ __('Scan QR') }}</flux:button>
-            </flux:modal.trigger>
+            @if (auth()->user()?->isAdmin())
+                <flux:modal.trigger name="scan-attendee">
+                    <flux:button variant="primary" icon="qr-code">{{ __('Scan QR') }}</flux:button>
+                </flux:modal.trigger>
+            @endif
         </div>
     </div>
 
@@ -1353,7 +1355,7 @@ new #[Title('Attendees')] class extends Component {
                                         <flux:button size="sm" variant="primary" wire:click="promote({{ $registration->id }})">
                                             {{ __('Promote') }}
                                         </flux:button>
-                                    @elseif ($this->sessions->isNotEmpty() && $this->selectedSession !== null && ! $attendedSelected)
+                                    @elseif (auth()->user()?->isAdmin() && $this->sessions->isNotEmpty() && $this->selectedSession !== null && ! $attendedSelected)
                                         <flux:button
                                             size="sm"
                                             :variant="$sessionOpen ? 'primary' : 'ghost'"
@@ -1373,7 +1375,7 @@ new #[Title('Attendees')] class extends Component {
                                         <flux:button size="sm" variant="primary" wire:click="manualTimeOut({{ $registration->id }})">
                                             {{ __('Time out') }}
                                         </flux:button>
-                                    @elseif ($this->sessions->isEmpty() && $canTimeIn && $registration->isActive())
+                                    @elseif (auth()->user()?->isAdmin() && $this->sessions->isEmpty() && $canTimeIn && $registration->isActive())
                                         <flux:button size="sm" wire:click="manualCheckIn({{ $registration->id }})">
                                             {{ __('Check in') }}
                                         </flux:button>
@@ -1393,30 +1395,32 @@ new #[Title('Attendees')] class extends Component {
         </section>
 
         <aside class="space-y-4">
-            <div class="space-y-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
-                <flux:heading level="2" size="sm">{{ __('Walk-in check-in') }}</flux:heading>
+            @if (auth()->user()?->isAdmin())
+                <div class="space-y-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
+                    <flux:heading level="2" size="sm">{{ __('Walk-in check-in') }}</flux:heading>
 
-                <flux:text size="sm">
-                    @if ($this->selectedSession !== null)
-                        {{ __('Add a student who did not register ahead of time. They are checked in to :session immediately.', ['session' => $this->selectedSession->title]) }}
-                    @else
-                        {{ __('Add a student who did not register ahead of time. They are checked in immediately.') }}
-                    @endif
-                </flux:text>
+                    <flux:text size="sm">
+                        @if ($this->selectedSession !== null)
+                            {{ __('Add a student who did not register ahead of time. They are checked in to :session immediately.', ['session' => $this->selectedSession->title]) }}
+                        @else
+                            {{ __('Add a student who did not register ahead of time. They are checked in immediately.') }}
+                        @endif
+                    </flux:text>
 
-                <form wire:submit="addWalkIn" class="space-y-3">
-                    <flux:input
-                        wire:model="walkInStudentNo"
-                        :label="__('Student number')"
-                        placeholder="2026-00001"
-                        required
-                    />
+                    <form wire:submit="addWalkIn" class="space-y-3">
+                        <flux:input
+                            wire:model="walkInStudentNo"
+                            :label="__('Student number')"
+                            placeholder="2026-00001"
+                            required
+                        />
 
-                    <flux:button type="submit" variant="primary" class="w-full" icon="user-plus">
-                        {{ __('Check in walk-in') }}
-                    </flux:button>
-                </form>
-            </div>
+                        <flux:button type="submit" variant="primary" class="w-full" icon="user-plus">
+                            {{ __('Check in walk-in') }}
+                        </flux:button>
+                    </form>
+                </div>
+            @endif
 
             <div class="space-y-2 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
                 <flux:heading level="2" size="sm">{{ __('Check-in window') }}</flux:heading>

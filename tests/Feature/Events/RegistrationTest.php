@@ -155,10 +155,28 @@ class RegistrationTest extends TestCase
         $this->actingAs($student)
             ->get(route('events.browse'))
             ->assertOk()
-            ->assertSee($event->title);
+            ->assertSee($event->title)
+            ->assertSee(route('events.show', $event), escape: false);
     }
 
-    public function test_students_can_view_their_qr_tickets(): void
+    public function test_event_details_send_unregistered_students_to_the_scan_page(): void
+    {
+        $student = User::factory()->student()->create();
+        $event = $this->openEvent();
+
+        $this->actingAs($student)
+            ->get(route('events.show', $event))
+            ->assertOk()
+            ->assertSee(route('events.scan', $event), escape: false);
+
+        $this->actingAs($student)
+            ->get(route('events.scan', $event))
+            ->assertOk()
+            ->assertSee($event->title)
+            ->assertSee('Scan QR code');
+    }
+
+    public function test_students_can_view_their_registrations(): void
     {
         $student = User::factory()->student()->create();
         $event = $this->openEvent();
@@ -171,7 +189,7 @@ class RegistrationTest extends TestCase
             ->get(route('registrations.index'))
             ->assertOk()
             ->assertSee($event->title)
-            ->assertSee('<svg', false);
+            ->assertSee(route('events.scan', $event), escape: false);
     }
 
     public function test_a_cancelled_student_can_register_again_while_registration_is_open(): void
