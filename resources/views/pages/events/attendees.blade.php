@@ -1057,45 +1057,6 @@ new #[Title('Attendees')] class extends Component {
         </div>
     </div>
 
-    @if ($this->sessions->isNotEmpty())
-        <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
-            <div class="flex flex-wrap items-end gap-4">
-                <flux:select wire:model.live="sessionId" :label="__('Checking in to')" class="w-full sm:w-80">
-                    @foreach ($this->sessions as $session)
-                        <flux:select.option :value="$session->id">
-                            {{ $session->title }} · {{ $session->starts_at->format('M j, g:i A') }}
-                            {{ $session->is_required ? __('(required)') : __('(optional)') }}
-                        </flux:select.option>
-                    @endforeach
-                </flux:select>
-
-                @if ($this->selectedSession !== null)
-                    <div class="space-y-1">
-                        <flux:text size="sm" class="font-medium">
-                            {{ __('Check-in window') }}
-                            @if ($this->selectedSession->checkInIsOpen())
-                                <flux:badge color="green" size="sm">{{ __('Open now') }}</flux:badge>
-                            @endif
-                        </flux:text>
-
-                        <flux:text size="sm">
-                            {{ $this->selectedSession->checkInOpensAt()->format('M j, g:i A') }}
-                            – {{ $this->selectedSession->checkInClosesAt()->format('M j, g:i A') }}
-                            · {{ $this->selectedSession->effectiveVenue() }}
-                        </flux:text>
-
-                        <flux:text size="sm" class="text-zinc-500">
-                            {{ __(':attended of :total attendees checked in', [
-                                'attended' => $this->selectedSession->attendance_count,
-                                'total' => $this->counts['active'],
-                            ]) }}
-                        </flux:text>
-                    </div>
-                @endif
-            </div>
-        </div>
-    @endif
-
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
             <flux:text size="sm">{{ __('Registered') }}</flux:text>
@@ -1124,26 +1085,6 @@ new #[Title('Attendees')] class extends Component {
             </div>
         </div>
     </div>
-
-    @if ($this->sessions->isEmpty() && ! $event->checkInIsOpen())
-        <flux:callout variant="warning" icon="clock">
-            <flux:callout.text>
-                {{ __('Check-in is closed. QR scans are rejected; use the attendee list to check someone in with a reason.') }}
-                {{ __('Window: :from – :to', [
-                    'from' => $event->checkInOpensAt()->format('M j, g:i A'),
-                    'to' => $event->checkInClosesAt()->format('M j, g:i A'),
-                ]) }}
-            </flux:callout.text>
-        </flux:callout>
-    @elseif ($this->selectedSession !== null && ! $this->selectedSession->checkInIsOpen())
-        <flux:callout variant="warning" icon="clock">
-            <flux:callout.text>
-                {{ __('Check-in is closed for :session. QR scans are rejected; use the attendee list to check someone in with a reason.', [
-                    'session' => $this->selectedSession->title,
-                ]) }}
-            </flux:callout.text>
-        </flux:callout>
-    @endif
 
     @if ($scanMessage !== '')
         <flux:callout :variant="$scanVariant">
@@ -1182,7 +1123,7 @@ new #[Title('Attendees')] class extends Component {
                 @endif
             </div>
 
-            <flux:table>
+            <flux:table class="w-full">
                 <flux:table.columns>
                     <flux:table.column>{{ __('Attendee') }}</flux:table.column>
                     @if ($this->sessions->isNotEmpty())
@@ -1318,7 +1259,7 @@ new #[Title('Attendees')] class extends Component {
                                 @endforeach
                             @endif
 
-                            <flux:table.cell class="text-end">
+                            <flux:table.cell align="end">
                                 <div class="flex flex-wrap justify-end gap-2">
                                     @if ((auth()->user()?->isAdmin() || $event->organizer_id === auth()->id()) && $registration->user->student)
                                         <flux:button size="sm" variant="ghost" icon="clock" :href="route('admin.students.attendance', $registration->user->student)" wire:navigate>
@@ -1364,7 +1305,7 @@ new #[Title('Attendees')] class extends Component {
         </section>
 
         <aside class="space-y-4">
-            @if (auth()->user()?->isAdmin())
+            @if ($event->canManageAttendance(auth()->user()))
                 <div class="space-y-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
                     <flux:heading level="2" size="sm">{{ __('Walk-in check-in') }}</flux:heading>
 
@@ -1391,30 +1332,7 @@ new #[Title('Attendees')] class extends Component {
                 </div>
             @endif
 
-            <div class="space-y-2 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
-                <flux:heading level="2" size="sm">{{ __('Check-in window') }}</flux:heading>
 
-                @if ($this->selectedSession !== null)
-                    <flux:text size="sm" class="font-medium">{{ $this->selectedSession->title }}</flux:text>
-                    <flux:text size="sm">
-                        {{ $this->selectedSession->checkInOpensAt()->format('M j, g:i A') }} – {{ $this->selectedSession->checkInClosesAt()->format('M j, g:i A') }}
-                    </flux:text>
-                @else
-                    <div class="space-y-1">
-                        @foreach ($event->attendanceWindows() as $window)
-                            <flux:text size="sm" wire:key="window-{{ $window['period'] }}-{{ $window['type'] }}">
-                                {{ $window['label'] }}: {{ $window['opens']->format('M j, g:i A') }} – {{ $window['closes']->format('g:i A') }}
-                            </flux:text>
-                        @endforeach
-                    </div>
-                @endif
-
-                <flux:text size="sm">
-                    {{ __('Scanner accepts student permanent QR or event ticket QR. First scan = Time In, second = Time Out. Duplicate same action is blocked.') }}
-                </flux:text>
-            </div>
-
-            
         </aside>
     </div>
 

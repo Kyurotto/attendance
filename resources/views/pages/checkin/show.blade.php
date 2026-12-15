@@ -230,17 +230,6 @@ new #[Title('Check in attendee')] class extends Component {
             </div>
 
             <div>
-                <flux:text size="sm">{{ __('Check-in window') }}</flux:text>
-                <flux:text>
-                    @if ($this->selectedSession !== null)
-                        {{ $this->selectedSession->checkInOpensAt()->format('g:i A') }} – {{ $this->selectedSession->checkInClosesAt()->format('g:i A') }}
-                    @else
-                        {{ $registration->event->checkInOpensAt()->format('g:i A') }} – {{ $registration->event->checkInClosesAt()->format('g:i A') }}
-                    @endif
-                </flux:text>
-            </div>
-
-            <div>
                 <flux:text size="sm">{{ __('Registration') }}</flux:text>
                 <flux:text>{{ $registration->registered_at->format('M j, Y g:i A') }}</flux:text>
             </div>
@@ -261,35 +250,18 @@ new #[Title('Check in attendee')] class extends Component {
                 <flux:callout variant="danger" icon="x-circle">
                     <flux:callout.text>{{ __('This registration is not active and cannot be checked in.') }}</flux:callout.text>
                 </flux:callout>
-            @elseif (! $this->selectedSession->checkInIsOpen())
-                <flux:callout variant="warning" icon="clock">
+            @elseif ($registration->isCheckedIn())
+                <flux:callout variant="success" icon="check-circle">
                     <flux:callout.text>
-                        {{ __('Check-in is closed for this session. You can still check the attendee in from the attendee list with a reason.') }}
+                        {{ __('Checked in at :time by :name.', [
+                            'time' => $registration->checked_in_at?->format('M j, Y g:i A'),
+                            'name' => $registration->checkedInBy?->name ?? __('an officer'),
+                        ]) }}
                     </flux:callout.text>
                 </flux:callout>
-            @else
-                <flux:button variant="primary" class="w-full" icon="check" wire:click="checkIn">
-                    {{ __('Confirm check-in') }}
-                </flux:button>
-            @endif
-        @elseif ($registration->isCheckedIn())
-            <flux:callout variant="success" icon="check-circle">
-                <flux:callout.text>
-                    {{ __('Checked in at :time by :name.', [
-                        'time' => $registration->checked_in_at?->format('M j, Y g:i A'),
-                        'name' => $registration->checkedInBy?->name ?? __('an officer'),
-                    ]) }}
-                </flux:callout.text>
-            </flux:callout>
         @elseif (! $registration->isActive())
             <flux:callout variant="danger" icon="x-circle">
                 <flux:callout.text>{{ __('This registration is not active and cannot be checked in.') }}</flux:callout.text>
-            </flux:callout>
-        @elseif (! $registration->event->checkInIsOpen())
-            <flux:callout variant="warning" icon="clock">
-                <flux:callout.text>
-                    {{ __('Check-in is currently closed. You can still check the attendee in from the attendee list with a reason.') }}
-                </flux:callout.text>
             </flux:callout>
         @else
             <flux:button variant="primary" class="w-full" icon="check" wire:click="checkIn">

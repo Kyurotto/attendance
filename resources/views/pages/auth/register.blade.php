@@ -5,19 +5,21 @@
         <!-- Session Status -->
         <x-auth-session-status class="text-center" :status="session('status')" />
 
-        <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-4">
+        <form method="POST" action="{{ route('register.store') }}" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             @csrf
             <!-- Name -->
-            <flux:input
-                name="name"
-                :label="__('Name')"
-                :value="old('name')"
-                type="text"
-                required
-                autofocus
-                autocomplete="name"
-                :placeholder="__('Full name')"
-            />
+            <div class="sm:col-span-2">
+                <flux:input
+                    name="name"
+                    :label="__('Name')"
+                    :value="old('name')"
+                    type="text"
+                    required
+                    autofocus
+                    autocomplete="name"
+                    :placeholder="__('Full name')"
+                />
+            </div>
 
             <!-- Student number -->
             <flux:input
@@ -42,15 +44,17 @@
             <flux:select name="section_id" id="section_id" :label="__('Section')" :placeholder="__('Select section')" required disabled></flux:select>
 
             <!-- Email Address -->
-            <flux:input
-                name="email"
-                :label="__('Email address')"
-                :value="old('email')"
-                type="email"
-                required
-                autocomplete="email"
-                placeholder="email@example.com"
-            />
+            <div class="sm:col-span-2">
+                <flux:input
+                    name="email"
+                    :label="__('Email address')"
+                    :value="old('email')"
+                    type="email"
+                    required
+                    autocomplete="email"
+                    placeholder="email@example.com"
+                />
+            </div>
 
             <!-- Password -->
             <flux:input
@@ -76,7 +80,7 @@
                 viewable
             />
 
-            <div class="flex items-center justify-end">
+            <div class="flex items-center justify-end sm:col-span-2">
                 <flux:button type="submit" variant="primary" class="w-full" data-test="register-user-button">
                     {{ __('Create account') }}
                 </flux:button>
