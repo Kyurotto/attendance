@@ -102,7 +102,7 @@ new #[Title('My Attendance')] class extends Component {
     <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
             <flux:heading level="1">{{ __('My attendance') }}</flux:heading>
-            <flux:subheading>{{ __('Your event attendance history, including time in and time out.') }}</flux:subheading>
+            <flux:subheading>{{ __('Your event attendance history, with morning and afternoon time in and time out.') }}</flux:subheading>
         </div>
 
         <flux:button variant="outline" icon="arrow-down-tray" :href="route('attendance.export', ['from' => $dateFrom ?: null, 'to' => $dateTo ?: null, 'q' => $search ?: null, 'attendance' => $attendanceState ?: null])">
@@ -146,6 +146,13 @@ new #[Title('My Attendance')] class extends Component {
         @forelse ($this->registrations as $registration)
             @php
                 $sessions = $registration->sessionAttendance->sortBy(fn ($a) => $a->session?->starts_at);
+                $dayEntries = $registration->attendanceEntries->keyBy('period');
+                $windowCells = [
+                    ['morning', 'in', __('Morning in')],
+                    ['morning', 'out', __('Morning out')],
+                    ['afternoon', 'in', __('Afternoon in')],
+                    ['afternoon', 'out', __('Afternoon out')],
+                ];
             @endphp
             <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700 sm:p-5">
                 <div class="flex flex-wrap items-start justify-between gap-3">
@@ -157,31 +164,27 @@ new #[Title('My Attendance')] class extends Component {
                     <flux:badge :color="$registration->status->color()" size="sm">{{ $registration->status->label() }}</flux:badge>
                 </div>
 
-                <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div class="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/60">
-                        <flux:text size="sm">{{ __('Time in') }}</flux:text>
-                        <div class="mt-1 flex items-center gap-1.5 font-medium">
-                            {{ $registration->checked_in_at?->format('M j, Y g:i A') ?? '—' }}
+                <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    @foreach ($windowCells as [$period, $windowType, $label])
+                        @php
+                            $entry = $dayEntries->get($period);
+                            $moment = $windowType === 'in' ? $entry?->timed_in_at : $entry?->timed_out_at;
+                            $isEarly = $windowType === 'in' ? $entry?->isEarly() : $entry?->isEarlyTimeOut();
+                            $isLate = $windowType === 'in' ? $entry?->isLate() : $entry?->isLateTimeOut();
+                        @endphp
+                        <div class="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/60">
+                            <flux:text size="sm">{{ $label }}</flux:text>
+                            <div class="mt-1 flex items-center gap-1.5 font-medium">
+                                {{ $moment?->format('g:i A') ?? '—' }}
 
-                            @if ($registration->attendanceEntries->contains(fn ($entry) => $entry->isEarly()))
-                                <flux:badge color="blue" size="sm">{{ __('Early') }}</flux:badge>
-                            @elseif ($registration->attendanceEntries->contains(fn ($entry) => $entry->isLate()))
-                                <flux:badge color="amber" size="sm">{{ __('Late') }}</flux:badge>
-                            @endif
+                                @if ($isEarly)
+                                    <flux:badge color="blue" size="sm">{{ __('Early') }}</flux:badge>
+                                @elseif ($isLate)
+                                    <flux:badge color="amber" size="sm">{{ __('Late') }}</flux:badge>
+                                @endif
+                            </div>
                         </div>
-                    </div>
-                    <div class="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/60">
-                        <flux:text size="sm">{{ __('Time out') }}</flux:text>
-                        <div class="mt-1 flex items-center gap-1.5 font-medium">
-                            {{ $registration->checked_out_at?->format('M j, Y g:i A') ?? '—' }}
-
-                            @if ($registration->attendanceEntries->contains(fn ($entry) => $entry->isEarlyTimeOut()))
-                                <flux:badge color="blue" size="sm">{{ __('Early') }}</flux:badge>
-                            @elseif ($registration->attendanceEntries->contains(fn ($entry) => $entry->isLateTimeOut()))
-                                <flux:badge color="amber" size="sm">{{ __('Late') }}</flux:badge>
-                            @endif
-                        </div>
-                    </div>
+                    @endforeach
                     <div class="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/60">
                         <flux:text size="sm">{{ __('Method') }}</flux:text>
                         <div class="mt-1 font-medium">{{ $registration->check_in_method ? strtoupper($registration->check_in_method) : '—' }}</div>

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -59,5 +60,13 @@ class Section extends Model
     public function label(): string
     {
         return "{$this->year_level}-{$this->name}";
+    }
+
+    /**
+     * @return Attribute<string|null, never>
+     */
+    protected function yearLevelLabel(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->year_level !== null ? 'Year '.$this->year_level : null);
     }
 }
